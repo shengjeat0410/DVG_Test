@@ -1,5 +1,12 @@
 {
   "dependencies": {
+    "com.squidypal.auto-material-generator": {
+      "version": "https://github.com/squidypal/Unity-Auto-Material-Generator.git",
+      "depth": 0,
+      "source": "git",
+      "dependencies": {},
+      "hash": "cbb5cb5b8f4a5fb2004dfbc7a137810b73dd2b4c"
+    },
     "com.unity.ai.navigation": {
       "version": "2.0.9",
       "depth": 0,
