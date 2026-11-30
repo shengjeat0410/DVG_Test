@@ -1,0 +1,686 @@
+
+using UnityEngine;
+using System.Collections.Generic;
+
+[DefaultExecutionOrder(-100)]
+[RequireComponent(typeof(MeshFilter))]
+[RequireComponent(typeof(MeshRenderer))]
+[RequireComponent(typeof(PolygonCollider2D))]
+public class ShadowProjection : MonoBehaviour
+{
+    [Header("References")]
+    public Light flashlight;
+    public MeshFilter sourceObject;
+
+    [Header("Shadow Fade Settings")]
+    [Range(0f, 0.99f)]
+    public float solidAreaRatio = 0.3f;
+
+    [Range(0f, 0.5f)]
+    public float edgeSoftness = 0.05f;
+
+    public Color shadowColor =
+        new Color32(16, 24, 39, 255);
+
+    private Mesh shadowMesh;
+    private MeshRenderer shadowRenderer;
+    private PolygonCollider2D shadowCollider;
+    private MaterialPropertyBlock propertyBlock;
+
+    // Individual shadow geometry.
+    private List<Vector2> worldHull =
+        new List<Vector2>();
+
+    public bool HasValidShadow { get; private set; }
+
+    public float MinX { get; private set; }
+    public float MaxX { get; private set; }
+
+    public float ShadowWidth =>
+        MaxX - MinX;
+
+    // Registry of individual shadow platforms.
+    private static readonly List<ShadowProjection>
+        activeShadows = new List<ShadowProjection>();
+
+    public static IReadOnlyList<ShadowProjection>
+        ActiveShadows => activeShadows;
+
+    void OnEnable()
+    {
+        if (!activeShadows.Contains(this))
+            activeShadows.Add(this);
+    }
+
+    void OnDisable()
+    {
+        activeShadows.Remove(this);
+        HasValidShadow = false;
+        worldHull.Clear();
+
+        if (shadowRenderer != null)
+            shadowRenderer.enabled = false;
+
+        if (shadowCollider != null)
+            shadowCollider.enabled = false;
+    }
+
+    void Awake()
+    {
+        shadowMesh = new Mesh();
+        shadowMesh.name = "Dynamic Shadow";
+        shadowMesh.MarkDynamic();
+
+        GetComponent<MeshFilter>().mesh = shadowMesh;
+
+        shadowRenderer =
+            GetComponent<MeshRenderer>();
+
+        shadowCollider =
+            GetComponent<PolygonCollider2D>();
+
+        propertyBlock =
+            new MaterialPropertyBlock();
+    }
+
+    void LateUpdate()
+    {
+        if (flashlight == null ||
+            sourceObject == null ||
+            sourceObject.sharedMesh == null ||
+            !flashlight.isActiveAndEnabled)
+        {
+            HideShadow();
+            return;
+        }
+
+        UpdateShaderProperties();
+
+        Vector3 lightPos =
+            flashlight.transform.position;
+
+        Plane plane = new Plane(
+            transform.forward,
+            transform.position
+        );
+
+        List<Vector2> points =
+            new List<Vector2>();
+
+        foreach (Vector3 vertex in
+                 sourceObject.sharedMesh.vertices)
+        {
+            Vector3 worldVertex =
+                sourceObject.transform.TransformPoint(
+                    vertex
+                );
+
+            Vector3 direction =
+                worldVertex - lightPos;
+
+            if (direction.sqrMagnitude < 0.000001f)
+                continue;
+
+            Ray ray = new Ray(
+                lightPos,
+                direction
+            );
+
+            if (plane.Raycast(
+                ray,
+                out float distance))
+            {
+                Vector3 projected =
+                    ray.GetPoint(distance);
+
+                Vector3 local =
+                    transform.InverseTransformPoint(
+                        projected
+                    );
+
+                points.Add(
+                    new Vector2(local.x, local.y)
+                );
+            }
+        }
+
+        List<Vector2> hull =
+            ConvexHull(points);
+
+        if (hull.Count < 3)
+        {
+            HideShadow();
+            return;
+        }
+
+        UpdateShadow(hull);
+
+        // Store the latest individual shadow geometry.
+        UpdateSurfaceData(hull);
+    }
+
+    // ==========================================
+    // SHADOW PLATFORM TRACKING
+    // ==========================================
+
+    void UpdateSurfaceData(List<Vector2> hull)
+    {
+        worldHull.Clear();
+
+        MinX = float.PositiveInfinity;
+        MaxX = float.NegativeInfinity;
+
+        foreach (Vector2 point in hull)
+        {
+            Vector3 worldPoint =
+                transform.TransformPoint(
+                    new Vector3(
+                        point.x,
+                        point.y,
+                        0f
+                    )
+                );
+
+            worldHull.Add(
+                new Vector2(
+                    worldPoint.x,
+                    worldPoint.y
+                )
+            );
+
+            MinX = Mathf.Min(
+                MinX,
+                worldPoint.x
+            );
+
+            MaxX = Mathf.Max(
+                MaxX,
+                worldPoint.x
+            );
+        }
+
+        HasValidShadow =
+            worldHull.Count >= 3 &&
+            ShadowWidth > 0.0001f;
+    }
+
+    // Convert world X into a relative shadow position.
+    // 0 = left edge, 1 = right edge.
+    public float GetNormalizedX(float worldX)
+    {
+        if (!HasValidShadow)
+            return 0.5f;
+
+        return Mathf.InverseLerp(
+            MinX,
+            MaxX,
+            worldX
+        );
+    }
+
+    // Convert a relative shadow position back to world X.
+    public float GetWorldX(float normalizedX)
+    {
+        return Mathf.Lerp(
+            MinX,
+            MaxX,
+            Mathf.Clamp01(normalizedX)
+        );
+    }
+
+    // Find the highest shadow boundary at a given X.
+    public bool TryGetSurfaceY(
+        float worldX,
+        out float surfaceY)
+    {
+        surfaceY = float.NegativeInfinity;
+
+        if (!HasValidShadow)
+            return false;
+
+        const float epsilon = 0.0001f;
+
+        if (worldX < MinX - epsilon ||
+            worldX > MaxX + epsilon)
+        {
+            return false;
+        }
+
+        worldX = Mathf.Clamp(
+            worldX,
+            MinX,
+            MaxX
+        );
+
+        bool found = false;
+
+        for (int i = 0; i < worldHull.Count; i++)
+        {
+            Vector2 a = worldHull[i];
+
+            Vector2 b = worldHull[
+                (i + 1) % worldHull.Count
+            ];
+
+            float edgeMinX =
+                Mathf.Min(a.x, b.x);
+
+            float edgeMaxX =
+                Mathf.Max(a.x, b.x);
+
+            if (worldX < edgeMinX - epsilon ||
+                worldX > edgeMaxX + epsilon)
+            {
+                continue;
+            }
+
+            float differenceX = b.x - a.x;
+
+            // Handle vertical polygon edges.
+            if (Mathf.Abs(differenceX) < epsilon)
+            {
+                if (Mathf.Abs(worldX - a.x) < epsilon)
+                {
+                    surfaceY = Mathf.Max(
+                        surfaceY,
+                        Mathf.Max(a.y, b.y)
+                    );
+
+                    found = true;
+                }
+
+                continue;
+            }
+
+            float t = Mathf.Clamp01(
+                (worldX - a.x) / differenceX
+            );
+
+            float y = Mathf.Lerp(
+                a.y,
+                b.y,
+                t
+            );
+
+            surfaceY = Mathf.Max(
+                surfaceY,
+                y
+            );
+
+            found = true;
+        }
+
+        return found;
+    }
+
+    // Retrieve the updated attachment point.
+    public bool TryGetSurfacePoint(
+        float normalizedX,
+        out Vector2 surfacePoint)
+    {
+        surfacePoint = Vector2.zero;
+
+        if (!HasValidShadow)
+            return false;
+
+        float worldX =
+            GetWorldX(normalizedX);
+
+        if (!TryGetSurfaceY(
+            worldX,
+            out float surfaceY))
+        {
+            return false;
+        }
+
+        surfacePoint = new Vector2(
+            worldX,
+            surfaceY
+        );
+
+        return true;
+    }
+
+
+    public bool IsConnectedTo(
+        ShadowProjection other,
+        float tolerance = 0.01f)
+    {
+        if (other == null ||
+            !HasValidShadow ||
+            !other.HasValidShadow)
+        {
+            return false;
+        }
+
+        if (other == this)
+            return true;
+
+        return !HasSeparatingAxis(
+            worldHull,
+            other.worldHull,
+            tolerance
+        ) &&
+        !HasSeparatingAxis(
+            other.worldHull,
+            worldHull,
+            tolerance
+        );
+    }
+
+    bool HasSeparatingAxis(
+        List<Vector2> polygonA,
+        List<Vector2> polygonB,
+        float tolerance)
+    {
+        for (int i = 0; i < polygonA.Count; i++)
+        {
+            Vector2 a = polygonA[i];
+
+            Vector2 b = polygonA[
+                (i + 1) % polygonA.Count
+            ];
+
+            Vector2 edge = b - a;
+
+            if (edge.sqrMagnitude < 0.000001f)
+                continue;
+
+            Vector2 axis = new Vector2(
+                -edge.y,
+                edge.x
+            ).normalized;
+
+            ProjectPolygon(
+                polygonA,
+                axis,
+                out float minA,
+                out float maxA
+            );
+
+            ProjectPolygon(
+                polygonB,
+                axis,
+                out float minB,
+                out float maxB
+            );
+
+            if (maxA < minB - tolerance ||
+                maxB < minA - tolerance)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    void ProjectPolygon(
+        List<Vector2> polygon,
+        Vector2 axis,
+        out float min,
+        out float max)
+    {
+        min = float.PositiveInfinity;
+        max = float.NegativeInfinity;
+
+        foreach (Vector2 point in polygon)
+        {
+            float projection =
+                Vector2.Dot(point, axis);
+
+            min = Mathf.Min(min, projection);
+            max = Mathf.Max(max, projection);
+        }
+    }
+
+
+    // ==========================================
+    // SHADOW APPEARANCE
+    // ==========================================
+
+    void UpdateShaderProperties()
+    {
+        float outerAngle =
+            flashlight.spotAngle * 0.5f;
+
+        float innerAngle =
+            outerAngle * solidAreaRatio;
+
+        shadowRenderer.GetPropertyBlock(
+            propertyBlock
+        );
+
+        propertyBlock.SetVector(
+            "_LightPosition",
+            flashlight.transform.position
+        );
+
+        propertyBlock.SetVector(
+            "_LightDirection",
+            flashlight.transform.forward
+        );
+
+        propertyBlock.SetFloat(
+            "_LightRange",
+            flashlight.range
+        );
+
+        propertyBlock.SetFloat(
+            "_InnerAngle",
+            innerAngle
+        );
+
+        propertyBlock.SetFloat(
+            "_OuterAngle",
+            outerAngle
+        );
+
+        propertyBlock.SetColor(
+            "_ShadowColor",
+            shadowColor
+        );
+
+        shadowRenderer.SetPropertyBlock(
+            propertyBlock
+        );
+    }
+
+    void UpdateShadow(List<Vector2> hull)
+    {
+        int count = hull.Count;
+
+        Vector3[] vertices =
+            new Vector3[count * 2];
+
+        Color[] colors =
+            new Color[count * 2];
+
+        List<int> triangles =
+            new List<int>();
+
+        for (int i = 0; i < count; i++)
+        {
+            Vector2 current = hull[i];
+
+            Vector2 previous =
+                hull[(i - 1 + count) % count];
+
+            Vector2 next =
+                hull[(i + 1) % count];
+
+            Vector2 edgeA =
+                (current - previous).normalized;
+
+            Vector2 edgeB =
+                (next - current).normalized;
+
+            Vector2 normalA =
+                new Vector2(edgeA.y, -edgeA.x);
+
+            Vector2 normalB =
+                new Vector2(edgeB.y, -edgeB.x);
+
+            Vector2 outward =
+                (normalA + normalB).normalized;
+
+            float miter = Mathf.Max(
+                0.25f,
+                Vector2.Dot(outward, normalA)
+            );
+
+            Vector2 outerPoint =
+                current +
+                outward * (edgeSoftness / miter);
+
+            vertices[i] = new Vector3(
+                current.x,
+                current.y,
+                0f
+            );
+
+            colors[i] = Color.white;
+
+            vertices[i + count] = new Vector3(
+                outerPoint.x,
+                outerPoint.y,
+                0f
+            );
+
+            colors[i + count] =
+                new Color(1f, 1f, 1f, 0f);
+        }
+
+        // Solid shadow interior.
+        for (int i = 1; i < count - 1; i++)
+        {
+            triangles.Add(0);
+            triangles.Add(i + 1);
+            triangles.Add(i);
+        }
+
+        // Feathered shadow border.
+        if (edgeSoftness > 0f)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                int next = (i + 1) % count;
+
+                triangles.Add(i);
+                triangles.Add(next);
+                triangles.Add(i + count);
+
+                triangles.Add(next);
+                triangles.Add(next + count);
+                triangles.Add(i + count);
+            }
+        }
+
+        shadowMesh.Clear();
+
+        shadowMesh.vertices = vertices;
+        shadowMesh.colors = colors;
+        shadowMesh.triangles = triangles.ToArray();
+
+        shadowMesh.RecalculateNormals();
+        shadowMesh.RecalculateBounds();
+
+        // Keep the existing composite collider setup.
+        shadowCollider.pathCount = 1;
+
+        shadowCollider.SetPath(
+            0,
+            hull.ToArray()
+        );
+
+        shadowRenderer.enabled = true;
+        shadowCollider.enabled = true;
+    }
+
+    void HideShadow()
+    {
+        shadowRenderer.enabled = false;
+        shadowCollider.enabled = false;
+
+        HasValidShadow = false;
+        worldHull.Clear();
+
+        MinX = 0f;
+        MaxX = 0f;
+    }
+
+    List<Vector2> ConvexHull(
+        List<Vector2> points)
+    {
+        if (points.Count < 3)
+            return points;
+
+        points.Sort((a, b) =>
+        {
+            int result = a.x.CompareTo(b.x);
+
+            return result != 0
+                ? result
+                : a.y.CompareTo(b.y);
+        });
+
+        List<Vector2> hull =
+            new List<Vector2>();
+
+        foreach (Vector2 p in points)
+        {
+            while (hull.Count >= 2 &&
+                   Cross(
+                       hull[hull.Count - 2],
+                       hull[hull.Count - 1],
+                       p
+                   ) <= 0)
+            {
+                hull.RemoveAt(hull.Count - 1);
+            }
+
+            hull.Add(p);
+        }
+
+        int lowerCount = hull.Count;
+
+        for (int i = points.Count - 2; i >= 0; i--)
+        {
+            Vector2 p = points[i];
+
+            while (hull.Count > lowerCount &&
+                   Cross(
+                       hull[hull.Count - 2],
+                       hull[hull.Count - 1],
+                       p
+                   ) <= 0)
+            {
+                hull.RemoveAt(hull.Count - 1);
+            }
+
+            hull.Add(p);
+        }
+
+        if (hull.Count > 1)
+            hull.RemoveAt(hull.Count - 1);
+
+        return hull;
+    }
+
+    float Cross(
+        Vector2 a,
+        Vector2 b,
+        Vector2 c)
+    {
+        return (b.x - a.x) * (c.y - a.y)
+             - (b.y - a.y) * (c.x - a.x);
+    }
+
+    void OnDestroy()
+    {
+        activeShadows.Remove(this);
+
+        if (shadowMesh != null)
+            Destroy(shadowMesh);
+    }
+}

@@ -11,13 +11,30 @@ public class FreeLookCamera : MonoBehaviour
     void Start()
     {
         playerBody = transform.parent;
-
-        Cursor.lockState = CursorLockMode.Locked;
-        Cursor.visible = false;
+        LockCursor();
     }
 
     void Update()
     {
+        // Press ESC to release the mouse
+        if (Input.GetKeyDown(KeyCode.Escape))
+        {
+            UnlockCursor();
+            return;
+        }
+
+        // Left-click to lock the mouse again
+        if (Cursor.lockState != CursorLockMode.Locked)
+        {
+            if (Input.GetMouseButtonDown(0))
+            {
+                LockCursor();
+            }
+
+            return;
+        }
+
+        // Only rotate the camera when the cursor is locked
         float mouseX = Input.GetAxis("Mouse X") * mouseSensitivity;
         float mouseY = Input.GetAxis("Mouse Y") * mouseSensitivity;
 
@@ -27,11 +44,17 @@ public class FreeLookCamera : MonoBehaviour
         transform.localRotation = Quaternion.Euler(pitch, 0f, 0f);
 
         playerBody.Rotate(Vector3.up * mouseX);
+    }
 
-        if (Input.GetKeyDown(KeyCode.Escape))
-        {
-            Cursor.lockState = CursorLockMode.None;
-            Cursor.visible = true;
-        }
+    void LockCursor()
+    {
+        Cursor.lockState = CursorLockMode.Locked;
+        Cursor.visible = false;
+    }
+
+    void UnlockCursor()
+    {
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
     }
 }

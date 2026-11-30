@@ -2,6 +2,7 @@
 using UnityEngine;
 using UnityEngine.Rendering;
 
+[RequireComponent(typeof(Light))]
 public class FlashlightToggle : MonoBehaviour
 {
     [Header("手电筒装备设置")]
@@ -13,6 +14,9 @@ public class FlashlightToggle : MonoBehaviour
     [Header("装备后的模型角度")]
     public Vector3 equippedRotation = Vector3.zero;
 
+    [Header("Flashlight Settings")]
+    public Light spillLight;
+
     [Header("拾取状态")]
     [SerializeField] private bool hasFlashlight = false;
 
@@ -21,7 +25,9 @@ public class FlashlightToggle : MonoBehaviour
     void Start()
     {
         flashlight = GetComponent<Light>();
-        flashlight.enabled = false;
+
+        SetFlashlightState(false);
+
         hasFlashlight = false;
     }
 
@@ -39,7 +45,19 @@ public class FlashlightToggle : MonoBehaviour
 
         if (Input.GetKeyDown(KeyCode.L))
         {
-            flashlight.enabled = !flashlight.enabled;
+            SetFlashlightState(!flashlight.enabled);
+        }
+    }
+
+    void SetFlashlightState(bool isOn)
+    {
+        // Main flashlight
+        flashlight.enabled = isOn;
+
+        // Outer spill light
+        if (spillLight != null)
+        {
+            spillLight.enabled = isOn;
         }
     }
 
@@ -55,7 +73,10 @@ public class FlashlightToggle : MonoBehaviour
             playerCamera.transform.forward
         );
 
-        if (Physics.Raycast(ray, out RaycastHit hit, pickupRange))
+        if (Physics.Raycast(
+            ray,
+            out RaycastHit hit,
+            pickupRange))
         {
             if (hit.transform == torchModel.transform ||
                 hit.transform.IsChildOf(torchModel.transform))
@@ -76,7 +97,10 @@ public class FlashlightToggle : MonoBehaviour
         }
 
         torchModel.transform.SetParent(torchEquipPoint);
-        torchModel.transform.localPosition = Vector3.zero;
+
+        torchModel.transform.localPosition =
+            Vector3.zero;
+
         torchModel.transform.localRotation =
             Quaternion.Euler(equippedRotation);
 
