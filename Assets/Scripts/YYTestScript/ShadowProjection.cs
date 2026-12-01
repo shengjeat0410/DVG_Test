@@ -452,12 +452,12 @@ public class ShadowProjection : MonoBehaviour
         );
 
         propertyBlock.SetVector(
-            "_LightPosition",
+            "_TorchPosition",
             flashlight.transform.position
         );
 
         propertyBlock.SetVector(
-            "_LightDirection",
+            "_TorchDirection",
             flashlight.transform.forward
         );
 
