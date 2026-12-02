@@ -3,7 +3,22 @@ guid: e97813f44944c4d44a95789a9a537f21
 ModelImporter:
   serializedVersion: 24200
   internalIDToNameTable: []
-  externalObjects: {}
+  externalObjects:
+  - first:
+      type: UnityEngine:Texture2D
+      assembly: UnityEngine.CoreModule
+      name: ash_veneer_diff_4k
+    second: {fileID: 2800000, guid: b635b79f786f20a4d8d94f9f57468832, type: 3}
+  - first:
+      type: UnityEngine:Texture2D
+      assembly: UnityEngine.CoreModule
+      name: ash_veneer_nor_gl_4k
+    second: {fileID: 2800000, guid: f51138332f33a0a429bb40ab2658c616, type: 3}
+  - first:
+      type: UnityEngine:Texture2D
+      assembly: UnityEngine.CoreModule
+      name: ash_veneer_rough_4k
+    second: {fileID: 2800000, guid: 442493feb05dd594ab89b7fbe8052d2e, type: 3}
   materials:
     materialImportMode: 2
     materialName: 0
