@@ -1,4 +1,3 @@
-
 using UnityEngine;
 
 [DefaultExecutionOrder(100)]
@@ -9,10 +8,26 @@ public class CatShadowMovement : MonoBehaviour
     [Header("References")]
     public Light flashlight;
     public Transform shadowPlane;
+    public CatShadowAnimation catAnimation;
 
     [Header("Movement Settings")]
-    public float moveSpeed = 2f;
-    public float stopDistance = 0.3f;
+    public float walkSpeed = 0.5f;
+    public float fastWalkSpeed = 1f;
+    public float runSpeed = 1.5f;
+
+    public float fastWalkDistance = 2f;
+    public float runDistance = 3f; public float startDistance = 0.8f;
+    public float stopDistance = 0.05f;
+
+    private bool isChasing = false; public float movementDelay = 0.2f;
+    public float acceleration = 4f;
+    public float deceleration = 6f;
+    public float followStrength = 4f;
+
+    private Vector3 smoothedTarget;
+    private Vector3 targetVelocity;
+    private bool targetInitialized;
+    private float currentFollowSpeed;
 
     [Header("Shadow Attachment")]
     public LayerMask shadowLayer;
@@ -40,6 +55,13 @@ public class CatShadowMovement : MonoBehaviour
     [Range(5, 50)]
     public int landingSearchSamples = 20;
 
+    [Header("Falling Settings")]
+    public float fallGravity = 12f;
+    public float maxFallSpeed = 8f;
+    public float airMoveSpeed = 3f;
+    public float recoverySearchDistance = 2f;
+    public float maxFallTime = 2f;
+
     [Header("Cat Shadow Appearance")]
     public Color shadowColor =
         new Color32(16, 24, 39, 255);
@@ -48,29 +70,26 @@ public class CatShadowMovement : MonoBehaviour
     public float solidAreaRatio = 0.75f;
 
     [Header("Runtime Debug")]
-    [SerializeField]
-    private ShadowProjection supportingShadow;
+    [SerializeField] private ShadowProjection supportingShadow;
+    [SerializeField] private ShadowProjection jumpTargetShadow;
+    [SerializeField] private ShadowProjection pendingJumpShadow;
+    [SerializeField] private ShadowProjection recoveryShadow;
 
-    [SerializeField]
-    private ShadowProjection jumpTargetShadow;
+    [SerializeField] private float pendingJumpTime;
+    [SerializeField] private bool isJumping;
+    [SerializeField] private bool isFalling;
+    [SerializeField] private bool insideLight;
+    [SerializeField] private float desiredSpeed;
+    [SerializeField] private float distanceToLight;
+    [SerializeField] private string currentState = "Idle";
 
-    [SerializeField]
-    private ShadowProjection pendingJumpShadow;
-
-    [SerializeField]
-    private float pendingJumpTime;
-
-    [SerializeField]
-    private bool isJumping;
-
-    [SerializeField]
-    private string currentState = "Idle";
     public string CurrentState => currentState;
+    public bool IsJumping => isJumping || isFalling;
+    public float CurrentMoveSpeed { get; private set; }
+    public float FacingDirection { get; private set; } = 1f;
 
     private Rigidbody2D rb;
     private Collider2D catCollider;
-    private Renderer[] catRenderers;
-    private MaterialPropertyBlock propertyBlock;
 
     private float normalizedX;
     private float feetOffset;
@@ -79,6 +98,14 @@ public class CatShadowMovement : MonoBehaviour
     private float jumpTargetNormalizedX;
     private float jumpElapsed;
     private float nextJumpTime;
+
+    private float fallVelocity;
+    private float fallElapsed;
+    private float recoveryNormalizedX;
+
+    private ShadowProjection lastSafeShadow;
+    private float lastSafeNormalizedX;
+    private Vector2 lastSafePosition;
 
     // ==========================================
     // INITIALIZATION
@@ -89,22 +116,21 @@ public class CatShadowMovement : MonoBehaviour
         rb = GetComponent<Rigidbody2D>();
         catCollider = GetComponent<Collider2D>();
 
-        catRenderers =
-            GetComponentsInChildren<Renderer>();
-
-        propertyBlock =
-            new MaterialPropertyBlock();
+        if (catAnimation == null)
+        {
+            catAnimation = GetComponent<CatShadowAnimation>();
+        }
 
         rb.bodyType = RigidbodyType2D.Kinematic;
         rb.gravityScale = 0f;
         rb.useFullKinematicContacts = false;
-
-        rb.interpolation =
-            RigidbodyInterpolation2D.None;
+        rb.interpolation = RigidbodyInterpolation2D.None;
 
         feetOffset =
             transform.position.y -
             catCollider.bounds.min.y;
+
+        lastSafePosition = rb.position;
     }
 
     // ==========================================
@@ -113,114 +139,155 @@ public class CatShadowMovement : MonoBehaviour
 
     void LateUpdate()
     {
-        if (flashlight == null ||
-            !flashlight.isActiveAndEnabled ||
-            shadowPlane == null)
+        CurrentMoveSpeed = 0f;
+
+        if (flashlight == null || shadowPlane == null)
         {
+            ResetFollowSpeed();
             FreezeCat();
+
+            currentState = "Missing References";
+            return;
+        }
+
+        insideLight =
+            IsPointInsideLight(transform.position);
+
+        // Flashlight completely switched off.
+        if (!flashlight.isActiveAndEnabled)
+        {
+            isChasing = false;
+            ResetTargetTracking();
+            ResetFollowSpeed();
+
+            if (isJumping || isFalling)
+            {
+                ResetToLastSafePosition();
+            }
+
             ResetJumpIntention();
-            SetVisibility(false);
+            FreezeCat();
 
             currentState = "Light Off";
             return;
         }
 
-        UpdateShaderProperties();
+        // Update the delayed flashlight target,
+        // including while jumping or falling.
+        bool hasTarget = GetFlashlightTarget(
+            out Vector3 target
+        );
 
-        // Freeze when the cat is outside the light.
-        if (!IsPointInsideLight(transform.position))
+        if (hasTarget)
         {
-            FreezeCat();
-            ResetJumpIntention();
+            target = UpdateSmoothedTarget(target);
+        }
+        else
+        {
+            ResetTargetTracking();
+        }
 
-            SetVisibility(
-                Vector3.Distance(
-                    transform.position,
-                    flashlight.transform.position
-                ) <= flashlight.range
-            );
-
-            currentState = "Frozen";
+        // Falling continues outside the light.
+        if (isFalling)
+        {
+            ResetFollowSpeed();
+            UpdateFall();
             return;
         }
 
-        SetVisibility(true);
-
-        // Continue an existing jump.
+        // Jumping continues outside the light.
         if (isJumping)
         {
+            ResetFollowSpeed();
             UpdateJump();
             return;
         }
 
-        // Find the initial supporting shadow.
+        // Find supporting shadow.
         if (!IsValidPlatform(supportingShadow))
         {
             if (!FindSupportingShadow())
             {
+                ResetFollowSpeed();
                 FreezeCat();
                 ResetJumpIntention();
-                SetVisibility(false);
 
                 currentState = "No Support";
                 return;
             }
         }
 
-        // Follow the current supporting shadow.
+        // Follow the supporting shadow.
         if (!supportingShadow.TryGetSurfacePoint(
             normalizedX,
             out Vector2 attachmentPoint))
         {
-            FreezeCat();
-            ResetJumpIntention();
-            SetVisibility(false);
-
-            currentState = "No Surface";
+            BeginFall();
             return;
         }
+
 
         Vector2 attachedPosition =
             SurfaceToCatPosition(attachmentPoint);
 
-        if (!IsPointInsideLight(
-                ToWorld(attachedPosition)) ||
-            !IsPointInsideLight(
-                ToWorld(attachmentPoint)))
-        {
-            FreezeCat();
-            ResetJumpIntention();
-            SetVisibility(false);
-
-            currentState = "Support Outside Light";
-            return;
-        }
-
         MoveCat(attachedPosition);
+        SaveSafePosition();
 
-        currentState = "Idle";
+        insideLight =
+            IsPointInsideLight(transform.position);
 
-        // Find the flashlight's target on the wall.
-        if (!GetFlashlightTarget(out Vector3 target))
+        // ==========================================
+        // SLEEPING AND WAKING MOVEMENT LOCK
+        // ==========================================
+
+        if (catAnimation != null &&
+            catAnimation.BlockMovement)
         {
+            isChasing = false;
+
+            ResetFollowSpeed();
+            ResetTargetTracking();
             ResetJumpIntention();
+
+            distanceToLight = 0f;
+
+            FreezeCat();
+
+            currentState = catAnimation.IsSleeping
+                ? "Sleeping"
+                : "Waking Up";
+
             return;
         }
 
-        // Check for intentional jumping.
+        currentState = insideLight
+            ? "Idle"
+            : "Seeking Light";
+
+        if (!hasTarget)
+        {
+            ResetFollowSpeed();
+            ResetJumpIntention();
+
+            currentState = "Waiting For Light";
+            return;
+        }
+
+        // Check intentional jumping.
         if (Time.time >= nextJumpTime)
         {
             if (TryStartJump(
                 target,
                 attachmentPoint))
             {
+                ResetFollowSpeed();
                 return;
             }
 
-            // Remain on the current platform
-            // while confirming jump intention.
             if (pendingJumpShadow != null)
             {
+                ResetFollowSpeed();
+
                 currentState = "Aiming To Jump";
                 return;
             }
@@ -230,33 +297,226 @@ public class CatShadowMovement : MonoBehaviour
             ResetJumpIntention();
         }
 
-        // Normal horizontal walking.
+        // Chase the flashlight.
+        UpdateChaseMovement(
+            target,
+            attachmentPoint,
+            attachedPosition
+        );
+    }
+
+    // ==========================================
+    // SMOOTH FLASHLIGHT TARGET
+    // ==========================================
+
+    Vector3 UpdateSmoothedTarget(Vector3 target)
+    {
+        if (!targetInitialized)
+        {
+            smoothedTarget = target;
+            targetVelocity = Vector3.zero;
+            targetInitialized = true;
+        }
+
+        if (movementDelay <= 0f)
+        {
+            smoothedTarget = target;
+            targetVelocity = Vector3.zero;
+        }
+        else
+        {
+            smoothedTarget = Vector3.SmoothDamp(
+                smoothedTarget,
+                target,
+                ref targetVelocity,
+                movementDelay
+            );
+        }
+
+        return smoothedTarget;
+    }
+
+    void ResetTargetTracking()
+    {
+        targetInitialized = false;
+        targetVelocity = Vector3.zero;
+    }
+
+    // ==========================================
+    // DYNAMIC CHASE MOVEMENT
+    // ==========================================
+
+    void UpdateChaseMovement(
+        Vector3 target,
+        Vector2 attachmentPoint,
+        Vector2 attachedPosition)
+    {
         float difference =
             target.x - attachedPosition.x;
 
-        if (Mathf.Abs(difference) <= stopDistance)
+        distanceToLight = Mathf.Abs(difference);
+
+        float stoppingDistance =
+            Mathf.Max(0f, stopDistance);
+
+        float maximumSpeed =
+            Mathf.Max(0f, runSpeed);
+
+        // Start chasing only when the light moves
+        // beyond the acceptable idle distance.
+        if (!isChasing)
+        {
+            if (distanceToLight > startDistance ||
+                !insideLight)
+            {
+                isChasing = true;
+            }
+            else
+            {
+                ResetFollowSpeed();
+                currentState = "Idle";
+                return;
+            }
+        }
+
+        // Once chasing, continue towards the centre
+        // even after entering the acceptable idle area.
+        if (isChasing &&
+            distanceToLight <= stoppingDistance)
+        {
+            isChasing = false;
+
+            ResetFollowSpeed();
+
+            currentState = insideLight
+                ? "Idle"
+                : "Waiting For Light";
+
             return;
+        }
+
+        float gaitSpeed;
+
+        if (distanceToLight >= runDistance)
+        {
+            gaitSpeed = runSpeed;
+        }
+        else if (distanceToLight >= fastWalkDistance)
+        {
+            gaitSpeed = fastWalkSpeed;
+        }
+        else
+        {
+            gaitSpeed = walkSpeed;
+        }
+
+        desiredSpeed = Mathf.Min(
+            gaitSpeed,
+            Mathf.Max(0f, distanceToLight - stoppingDistance)
+            * followStrength
+        );
+
+        // If left outside the light,
+        // chase at maximum running speed.
+        if (!insideLight)
+        {
+            desiredSpeed = maximumSpeed;
+        }
+
+        // Smooth acceleration and deceleration.
+        float changeRate =
+            desiredSpeed > currentFollowSpeed
+            ? acceleration
+            : deceleration;
+
+        currentFollowSpeed = Mathf.MoveTowards(
+            currentFollowSpeed,
+            desiredSpeed,
+            Mathf.Max(0f, changeRate) * Time.deltaTime
+        );
+
+        currentFollowSpeed = Mathf.Clamp(
+            currentFollowSpeed,
+            0f,
+            maximumSpeed
+        );
+
+        // Stop at the edge of the stopping zone
+        // instead of overshooting the target.
+        float destinationX =
+            target.x -
+            Mathf.Sign(difference) * stoppingDistance;
 
         float candidateX = Mathf.MoveTowards(
             attachedPosition.x,
-            target.x,
-            moveSpeed * Time.deltaTime
+            destinationX,
+            currentFollowSpeed * Time.deltaTime
         );
 
+        if (Mathf.Abs(
+            candidateX - attachedPosition.x) < 0.00001f)
+        {
+            currentState = insideLight
+                ? "Idle"
+                : "Seeking Light";
+
+            return;
+        }
+
+        // Only move across valid shadow surfaces.
         if (TryWalk(
             candidateX,
             attachmentPoint.y,
             target,
             out Vector2 walkingPosition))
         {
-            MoveCat(walkingPosition);
+            float movementX =
+                walkingPosition.x -
+                attachedPosition.x;
 
-            currentState = "Walking";
+            if (Mathf.Abs(movementX) > 0.00001f)
+            {
+                FacingDirection =
+                    Mathf.Sign(movementX);
+
+                // Actual movement relative to
+                // the supporting shadow.
+                CurrentMoveSpeed =
+                    Mathf.Abs(movementX) /
+                    Mathf.Max(Time.deltaTime, 0.0001f);
+            }
+
+            MoveCat(walkingPosition);
+            SaveSafePosition();
+
+            if (!insideLight)
+            {
+                currentState = "Seeking Light";
+            }
+            else if (CurrentMoveSpeed >= maximumSpeed * 0.6f)
+            {
+                currentState = "Running";
+            }
+            else
+            {
+                currentState = "Walking";
+            }
         }
         else
         {
+            // Do not accumulate movement speed
+            // against a blocked platform edge.
+            ResetFollowSpeed();
+
             currentState = "At Edge";
         }
+    }
+
+    void ResetFollowSpeed()
+    {
+        currentFollowSpeed = 0f;
+        desiredSpeed = 0f;
+        CurrentMoveSpeed = 0f;
     }
 
     // ==========================================
@@ -280,6 +540,11 @@ public class CatShadowMovement : MonoBehaviour
         if (!wallPlane.Raycast(
             lightRay,
             out float distance))
+        {
+            return false;
+        }
+
+        if (distance > flashlight.range)
         {
             return false;
         }
@@ -327,12 +592,6 @@ public class CatShadowMovement : MonoBehaviour
             Vector2 surfacePoint =
                 new Vector2(currentX, surfaceY);
 
-            if (!IsPointInsideLight(
-                ToWorld(surfacePoint)))
-            {
-                continue;
-            }
-
             if (IsSurfaceBlocked(
                 shadow,
                 surfacePoint))
@@ -353,15 +612,13 @@ public class CatShadowMovement : MonoBehaviour
         supportingShadow = bestShadow;
 
         normalizedX =
-            supportingShadow.GetNormalizedX(
-                currentX
-            );
+            supportingShadow.GetNormalizedX(currentX);
 
         return true;
     }
 
     // ==========================================
-    // WALKING
+    // WALKING AND RUNNING
     // ==========================================
 
     bool TryWalk(
@@ -372,8 +629,7 @@ public class CatShadowMovement : MonoBehaviour
     {
         walkingPosition = Vector2.zero;
 
-        // PRIORITY 1:
-        // Remain on the current supporting shadow.
+        // Prefer the current platform.
         if (TryGetWalkPosition(
             supportingShadow,
             candidateX,
@@ -388,11 +644,7 @@ public class CatShadowMovement : MonoBehaviour
             return true;
         }
 
-        // PRIORITY 2:
-        // Only consider another platform when
-        // the current platform cannot be walked on.
         ShadowProjection bestShadow = null;
-
         Vector2 bestPosition = Vector2.zero;
 
         float bestScore =
@@ -403,6 +655,7 @@ public class CatShadowMovement : MonoBehaviour
             flashlightTarget.y
         );
 
+        // Search connected platforms.
         foreach (ShadowProjection shadow in
                  ShadowProjection.ActiveShadows)
         {
@@ -428,18 +681,14 @@ public class CatShadowMovement : MonoBehaviour
                 continue;
             }
 
-            // Prevent accidental platform switching.
-            float aimDistance = Vector2.Distance(
+            float score = Vector2.Distance(
                 aimPoint,
                 candidatePosition
             );
 
-            if (aimDistance > jumpAimRadius)
-                continue;
-
-            if (aimDistance < bestScore)
+            if (score < bestScore)
             {
-                bestScore = aimDistance;
+                bestScore = score;
                 bestShadow = shadow;
                 bestPosition = candidatePosition;
             }
@@ -451,9 +700,7 @@ public class CatShadowMovement : MonoBehaviour
         supportingShadow = bestShadow;
 
         normalizedX =
-            supportingShadow.GetNormalizedX(
-                candidateX
-            );
+            supportingShadow.GetNormalizedX(candidateX);
 
         walkingPosition = bestPosition;
 
@@ -501,25 +748,9 @@ public class CatShadowMovement : MonoBehaviour
         Vector2 surfacePoint =
             new Vector2(candidateX, surfaceY);
 
-        if (IsSurfaceBlocked(
-            shadow,
-            surfacePoint))
-        {
-            return false;
-        }
-
-        Vector2 candidatePosition =
+        // Walking outside the light is allowed.
+        walkingPosition =
             SurfaceToCatPosition(surfacePoint);
-
-        if (!IsPointInsideLight(
-                ToWorld(candidatePosition)) ||
-            !IsPointInsideLight(
-                ToWorld(surfacePoint)))
-        {
-            return false;
-        }
-
-        walkingPosition = candidatePosition;
 
         return true;
     }
@@ -560,7 +791,7 @@ public class CatShadowMovement : MonoBehaviour
             if (shadow == supportingShadow)
                 continue;
 
-            // The platforms must physically connect.
+            // Platforms must connect before jumping.
             if (!supportingShadow.IsConnectedTo(
                 shadow,
                 connectionTolerance))
@@ -581,12 +812,10 @@ public class CatShadowMovement : MonoBehaviour
                 landingSearchSamples
             );
 
-            // Search multiple landing positions.
             for (int i = 0; i <= samples + 1; i++)
             {
                 float landingX;
 
-                // Also test the exact flashlight aim.
                 if (i == samples + 1)
                 {
                     landingX = Mathf.Clamp(
@@ -597,12 +826,10 @@ public class CatShadowMovement : MonoBehaviour
                 }
                 else
                 {
-                    float t = (float)i / samples;
-
                     landingX = Mathf.Lerp(
                         left,
                         right,
-                        t
+                        (float)i / samples
                     );
                 }
 
@@ -621,13 +848,11 @@ public class CatShadowMovement : MonoBehaviour
 
                 float horizontalDistance =
                     Mathf.Abs(
-                        landingX -
-                        currentSurface.x
+                        landingX - currentSurface.x
                     );
 
                 float heightDifference =
-                    landingY -
-                    currentSurface.y;
+                    landingY - currentSurface.y;
 
                 if (horizontalDistance >
                     maxJumpDistance)
@@ -653,14 +878,12 @@ public class CatShadowMovement : MonoBehaviour
                     continue;
                 }
 
-                // Small steps are handled by walking.
                 if (heightDifference <= maxStepUp &&
                     heightDifference >= -maxStepDown)
                 {
                     continue;
                 }
 
-                // Do not land inside a higher shadow.
                 if (IsSurfaceBlocked(
                     shadow,
                     landingPoint))
@@ -669,10 +892,10 @@ public class CatShadowMovement : MonoBehaviour
                 }
 
                 Vector2 landingPosition =
-                    SurfaceToCatPosition(
-                        landingPoint
-                    );
+                    SurfaceToCatPosition(landingPoint);
 
+                // A new intentional jump requires
+                // an illuminated destination.
                 if (!IsPointInsideLight(
                         ToWorld(landingPoint)) ||
                     !IsPointInsideLight(
@@ -681,7 +904,6 @@ public class CatShadowMovement : MonoBehaviour
                     continue;
                 }
 
-                // Player must aim near the destination.
                 float aimDistance =
                     Vector2.Distance(
                         aimPoint,
@@ -691,8 +913,6 @@ public class CatShadowMovement : MonoBehaviour
                 if (aimDistance > jumpAimRadius)
                     continue;
 
-                // Destination must be more intentional
-                // than the current standing position.
                 if (aimDistance >= currentAimDistance)
                     continue;
 
@@ -709,14 +929,12 @@ public class CatShadowMovement : MonoBehaviour
             }
         }
 
-        // No valid intentional destination.
         if (bestShadow == null)
         {
             ResetJumpIntention();
             return false;
         }
 
-        // Start timing a new jump target.
         if (pendingJumpShadow != bestShadow)
         {
             pendingJumpShadow = bestShadow;
@@ -727,7 +945,6 @@ public class CatShadowMovement : MonoBehaviour
 
         currentState = "Aiming To Jump";
 
-        // Require sustained flashlight aim.
         if (pendingJumpTime < jumpAimHoldTime)
             return false;
 
@@ -768,7 +985,8 @@ public class CatShadowMovement : MonoBehaviour
                 surfacePoint.x,
                 out float otherY))
             {
-                if (otherY > surfacePoint.y + 0.05f)
+                if (otherY >
+                    surfacePoint.y + 0.05f)
                 {
                     return true;
                 }
@@ -786,6 +1004,9 @@ public class CatShadowMovement : MonoBehaviour
         ShadowProjection targetShadow,
         Vector2 landingPoint)
     {
+        SaveSafePosition();
+        ResetFollowSpeed();
+
         jumpStart = rb.position;
 
         jumpTargetShadow = targetShadow;
@@ -798,6 +1019,16 @@ public class CatShadowMovement : MonoBehaviour
         jumpElapsed = 0f;
 
         isJumping = true;
+        isFalling = false;
+
+        float direction =
+            landingPoint.x - jumpStart.x;
+
+        if (Mathf.Abs(direction) > 0.001f)
+        {
+            FacingDirection =
+                Mathf.Sign(direction);
+        }
 
         currentState = "Jumping";
     }
@@ -808,145 +1039,559 @@ public class CatShadowMovement : MonoBehaviour
 
     void UpdateJump()
     {
-        if (!IsValidPlatform(jumpTargetShadow))
-        {
-            FreezeCat();
-
-            currentState = "Waiting For Target";
-            return;
-        }
-
-        // Track the moving landing platform.
-        if (!jumpTargetShadow.TryGetSurfacePoint(
-            jumpTargetNormalizedX,
-            out Vector2 landingPoint))
-        {
-            FreezeCat();
-
-            currentState = "Waiting For Surface";
-            return;
-        }
-
-        // Reject a landing surface covered
-        // by another higher shadow.
-        if (IsSurfaceBlocked(
+        if (!TryGetValidLanding(
             jumpTargetShadow,
-            landingPoint))
+            jumpTargetNormalizedX,
+            out Vector2 landingPosition))
         {
-            FreezeCat();
-
-            currentState = "Landing Blocked";
-            return;
-        }
-
-        Vector2 landingPosition =
-            SurfaceToCatPosition(landingPoint);
-
-        float horizontalDistance =
-            Mathf.Abs(
-                landingPosition.x -
-                jumpStart.x
-            );
-
-        float heightDifference =
-            landingPosition.y -
-            jumpStart.y;
-
-        if (horizontalDistance > maxJumpDistance ||
-            heightDifference > maxJumpHeight ||
-            heightDifference < -maxDropHeight)
-        {
-            FreezeCat();
-
-            currentState = "Target Out Of Reach";
-            return;
-        }
-
-        // The target must remain illuminated.
-        if (!IsPointInsideLight(
-                ToWorld(landingPosition)) ||
-            !IsPointInsideLight(
-                ToWorld(landingPoint)))
-        {
-            FreezeCat();
-
-            currentState = "Target Outside Light";
+            BeginFall();
             return;
         }
 
         float duration =
             Mathf.Max(0.01f, jumpDuration);
 
-        float nextElapsed =
-            jumpElapsed + Time.deltaTime;
+        jumpElapsed += Time.deltaTime;
 
         float t = Mathf.Clamp01(
-            nextElapsed / duration
+            jumpElapsed / duration
         );
 
-        Vector2 nextPosition =
-            Vector2.Lerp(
-                jumpStart,
-                landingPosition,
-                t
-            );
+        Vector2 nextPosition = Vector2.Lerp(
+            jumpStart,
+            landingPosition,
+            t
+        );
 
-        // Parabolic jump arc.
-        float arc =
-            4f *
-            jumpArcHeight *
-            t *
-            (1f - t);
+        nextPosition.y +=
+            4f * jumpArcHeight * t * (1f - t);
 
-        nextPosition.y += arc;
-
-        // Freeze if the next jump position
-        // is outside the flashlight.
-        if (!IsPointInsideLight(
-            ToWorld(nextPosition)))
-        {
-            FreezeCat();
-
-            currentState = "Jump Frozen";
-            return;
-        }
-
-        jumpElapsed = nextElapsed;
-
+        // Continue jumping even when the
+        // flashlight moves away.
         MoveCat(nextPosition);
 
         currentState = "Jumping";
 
         if (t >= 1f)
         {
-            FinishJump(landingPosition);
+            FinishLanding(
+                jumpTargetShadow,
+                jumpTargetNormalizedX,
+                landingPosition
+            );
         }
     }
 
-    // ==========================================
-    // LANDING
-    // ==========================================
-
-    void FinishJump(Vector2 landingPosition)
+    bool TryGetValidLanding(
+        ShadowProjection shadow,
+        float landingNormalizedX,
+        out Vector2 landingPosition)
     {
-        supportingShadow = jumpTargetShadow;
+        landingPosition = Vector2.zero;
 
-        normalizedX =
-            jumpTargetNormalizedX;
+        if (!IsValidPlatform(shadow))
+            return false;
 
-        jumpTargetShadow = null;
+        if (!shadow.TryGetSurfacePoint(
+            landingNormalizedX,
+            out Vector2 surfacePoint))
+        {
+            return false;
+        }
+
+        if (IsSurfaceBlocked(
+            shadow,
+            surfacePoint))
+        {
+            return false;
+        }
+
+        landingPosition =
+            SurfaceToCatPosition(surfacePoint);
+
+        float horizontalDistance =
+            Mathf.Abs(
+                landingPosition.x - jumpStart.x
+            );
+
+        float heightDifference =
+            landingPosition.y - jumpStart.y;
+
+        if (horizontalDistance > maxJumpDistance ||
+            heightDifference > maxJumpHeight ||
+            heightDifference < -maxDropHeight)
+        {
+            return false;
+        }
+
+        // Landing outside the light is allowed.
+        return true;
+    }
+
+    // ==========================================
+    // FALLING
+    // ==========================================
+
+    void BeginFall()
+    {
+        ResetFollowSpeed();
 
         isJumping = false;
-        jumpElapsed = 0f;
+        isFalling = true;
 
+        fallVelocity = 0f;
+        fallElapsed = 0f;
+
+        jumpTargetShadow = null;
+        recoveryShadow = null;
+
+        ResetJumpIntention();
+
+        FindRecoveryPlatform();
+
+        currentState = "Falling";
+    }
+
+    void UpdateFall()
+    {
+        fallElapsed += Time.deltaTime;
+
+        if (fallElapsed > maxFallTime)
+        {
+            ResetToLastSafePosition();
+            return;
+        }
+
+        Vector2 currentPosition = rb.position;
+
+        // Revalidate moving recovery platforms.
+        if (!TryGetRecoveryPosition(
+            out Vector2 recoveryPosition))
+        {
+            FindRecoveryPlatform();
+        }
+
+        float nextX = currentPosition.x;
+
+        if (TryGetRecoveryPosition(
+            out recoveryPosition))
+        {
+            nextX = Mathf.MoveTowards(
+                currentPosition.x,
+                recoveryPosition.x,
+                airMoveSpeed * Time.deltaTime
+            );
+        }
+
+        fallVelocity = Mathf.Min(
+            fallVelocity +
+            fallGravity * Time.deltaTime,
+            maxFallSpeed
+        );
+
+        float nextY =
+            currentPosition.y -
+            fallVelocity * Time.deltaTime;
+
+        Vector2 nextPosition =
+            new Vector2(nextX, nextY);
+
+        if (TryFindCrossedSurface(
+            currentPosition,
+            nextPosition,
+            out ShadowProjection landingShadow,
+            out Vector2 landingPosition))
+        {
+            FinishLanding(
+                landingShadow,
+                landingShadow.GetNormalizedX(
+                    landingPosition.x
+                ),
+                landingPosition
+            );
+
+            return;
+        }
+
+        MoveCat(nextPosition);
+
+        currentState = "Falling";
+    }
+
+    // ==========================================
+    // RECOVERY PLATFORM SEARCH
+    // ==========================================
+
+    void FindRecoveryPlatform()
+    {
+        recoveryShadow = null;
+
+        Vector2 currentPosition = rb.position;
+
+        float bestScore =
+            float.PositiveInfinity;
+
+        foreach (ShadowProjection shadow in
+                 ShadowProjection.ActiveShadows)
+        {
+            if (!IsValidPlatform(shadow))
+                continue;
+
+            float margin = Mathf.Min(
+                landingMargin,
+                shadow.ShadowWidth * 0.25f
+            );
+
+            float left = shadow.MinX + margin;
+            float right = shadow.MaxX - margin;
+
+            int samples = Mathf.Max(
+                2,
+                landingSearchSamples
+            );
+
+            for (int i = 0; i <= samples + 1; i++)
+            {
+                float x;
+
+                if (i == samples + 1)
+                {
+                    x = Mathf.Clamp(
+                        currentPosition.x,
+                        left,
+                        right
+                    );
+                }
+                else
+                {
+                    x = Mathf.Lerp(
+                        left,
+                        right,
+                        (float)i / samples
+                    );
+                }
+
+                if (!shadow.TryGetSurfaceY(
+                    x,
+                    out float y))
+                {
+                    continue;
+                }
+
+                Vector2 surfacePoint =
+                    new Vector2(x, y);
+
+                if (IsSurfaceBlocked(
+                    shadow,
+                    surfacePoint))
+                {
+                    continue;
+                }
+
+                Vector2 candidate =
+                    SurfaceToCatPosition(
+                        surfacePoint
+                    );
+
+                float horizontalDistance =
+                    Mathf.Abs(
+                        candidate.x -
+                        currentPosition.x
+                    );
+
+                float verticalDistance =
+                    currentPosition.y -
+                    candidate.y;
+
+                // Recovery must be below the cat.
+                if (verticalDistance < 0f)
+                    continue;
+
+                if (horizontalDistance >
+                    recoverySearchDistance)
+                {
+                    continue;
+                }
+
+                float gravity =
+                    Mathf.Max(0.01f, fallGravity);
+
+                float speedLimit =
+                    Mathf.Max(0.01f, maxFallSpeed);
+
+                float initialSpeed =
+                    Mathf.Min(fallVelocity, speedLimit);
+
+                float timeToMaxSpeed =
+                    (speedLimit - initialSpeed) /
+                    gravity;
+
+                float distanceToMaxSpeed =
+                    initialSpeed * timeToMaxSpeed +
+                    0.5f * gravity *
+                    timeToMaxSpeed * timeToMaxSpeed;
+
+                float timeAvailable;
+
+                if (verticalDistance <=
+                    distanceToMaxSpeed)
+                {
+                    timeAvailable =
+                        (
+                            Mathf.Sqrt(
+                                initialSpeed *
+                                initialSpeed +
+                                2f * gravity *
+                                verticalDistance
+                            ) - initialSpeed
+                        ) / gravity;
+                }
+                else
+                {
+                    timeAvailable =
+                        timeToMaxSpeed +
+                        (verticalDistance -
+                         distanceToMaxSpeed) /
+                        speedLimit;
+                }
+
+                float reachableDistance =
+                    airMoveSpeed * timeAvailable;
+
+                if (horizontalDistance >
+                    reachableDistance + 0.02f)
+                {
+                    continue;
+                }
+
+                float score = Vector2.Distance(
+                    currentPosition,
+                    candidate
+                );
+
+                // Prefer the original platform
+                // when distances are nearly equal.
+                if (shadow == lastSafeShadow)
+                {
+                    score -= 0.05f;
+                }
+
+                if (score < bestScore)
+                {
+                    bestScore = score;
+
+                    recoveryShadow = shadow;
+
+                    recoveryNormalizedX =
+                        shadow.GetNormalizedX(x);
+                }
+            }
+        }
+    }
+
+    bool TryGetRecoveryPosition(
+        out Vector2 recoveryPosition)
+    {
+        recoveryPosition = Vector2.zero;
+
+        if (!IsValidPlatform(recoveryShadow))
+            return false;
+
+        if (!recoveryShadow.TryGetSurfacePoint(
+            recoveryNormalizedX,
+            out Vector2 surfacePoint))
+        {
+            return false;
+        }
+
+        if (IsSurfaceBlocked(
+            recoveryShadow,
+            surfacePoint))
+        {
+            return false;
+        }
+
+        recoveryPosition =
+            SurfaceToCatPosition(surfacePoint);
+
+        if (recoveryPosition.y >
+            rb.position.y + 0.01f)
+        {
+            return false;
+        }
+
+        if (Mathf.Abs(
+            recoveryPosition.x - rb.position.x
+            ) > recoverySearchDistance)
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    // ==========================================
+    // FALLING LANDING DETECTION
+    // ==========================================
+
+    bool TryFindCrossedSurface(
+        Vector2 previousPosition,
+        Vector2 nextPosition,
+        out ShadowProjection landingShadow,
+        out Vector2 landingPosition)
+    {
+        landingShadow = null;
+        landingPosition = Vector2.zero;
+
+        float highestSurface =
+            float.NegativeInfinity;
+
+        foreach (ShadowProjection shadow in
+                 ShadowProjection.ActiveShadows)
+        {
+            if (!IsValidPlatform(shadow))
+                continue;
+
+            if (!shadow.TryGetSurfaceY(
+                nextPosition.x,
+                out float surfaceY))
+            {
+                continue;
+            }
+
+            Vector2 surfacePoint =
+                new Vector2(
+                    nextPosition.x,
+                    surfaceY
+                );
+
+            if (IsSurfaceBlocked(
+                shadow,
+                surfacePoint))
+            {
+                continue;
+            }
+
+            Vector2 candidate =
+                SurfaceToCatPosition(surfacePoint);
+
+            bool crossedSurface =
+                previousPosition.y >=
+                    candidate.y - 0.01f &&
+                nextPosition.y <= candidate.y;
+
+            if (!crossedSurface)
+                continue;
+
+            if (candidate.y > highestSurface)
+            {
+                highestSurface = candidate.y;
+                landingShadow = shadow;
+                landingPosition = candidate;
+            }
+        }
+
+        return landingShadow != null;
+    }
+
+    // ==========================================
+    // FINISH LANDING
+    // ==========================================
+
+    void FinishLanding(
+        ShadowProjection shadow,
+        float landingNormalizedX,
+        Vector2 landingPosition)
+    {
+        supportingShadow = shadow;
+
+        normalizedX = landingNormalizedX;
+
+        jumpTargetShadow = null;
+        recoveryShadow = null;
+
+        isJumping = false;
+        isFalling = false;
+
+        jumpElapsed = 0f;
+        fallElapsed = 0f;
+        fallVelocity = 0f;
+
+        ResetFollowSpeed();
         ResetJumpIntention();
 
         nextJumpTime =
             Time.time + jumpCooldown;
 
         MoveCat(landingPosition);
+        SaveSafePosition();
 
         currentState = "Landed";
+    }
+
+    // ==========================================
+    // SAFE POSITION
+    // ==========================================
+
+    void SaveSafePosition()
+    {
+        if (!IsValidPlatform(supportingShadow))
+            return;
+
+        lastSafeShadow = supportingShadow;
+
+        lastSafeNormalizedX = normalizedX;
+
+        lastSafePosition = rb.position;
+    }
+
+    void ResetToLastSafePosition()
+    {
+        ResetFollowSpeed();
+
+        isJumping = false;
+        isFalling = false;
+
+        jumpTargetShadow = null;
+        recoveryShadow = null;
+
+        jumpElapsed = 0f;
+        fallElapsed = 0f;
+        fallVelocity = 0f;
+
+        ResetJumpIntention();
+
+        nextJumpTime =
+            Time.time + jumpCooldown;
+
+        // Prefer the current position of
+        // the last safe platform.
+        if (IsValidPlatform(lastSafeShadow) &&
+            lastSafeShadow.TryGetSurfacePoint(
+                lastSafeNormalizedX,
+                out Vector2 surfacePoint) &&
+            !IsSurfaceBlocked(
+                lastSafeShadow,
+                surfacePoint))
+        {
+            supportingShadow = lastSafeShadow;
+
+            normalizedX = lastSafeNormalizedX;
+
+            MoveCat(
+                SurfaceToCatPosition(surfacePoint)
+            );
+
+            SaveSafePosition();
+        }
+        else
+        {
+            supportingShadow = null;
+
+            MoveCat(lastSafePosition);
+        }
+
+        currentState = "Recovered";
     }
 
     // ==========================================
@@ -965,12 +1610,19 @@ public class CatShadowMovement : MonoBehaviour
         if (shadowPlane == null)
             return false;
 
-        if (!shadow.transform.IsChildOf(shadowPlane))
+        if (!shadow.transform.IsChildOf(
+            shadowPlane))
+        {
             return false;
+        }
 
         return (shadowLayer.value &
             (1 << shadow.gameObject.layer)) != 0;
     }
+
+    // ==========================================
+    // LIGHT DETECTION
+    // ==========================================
 
     bool IsPointInsideLight(Vector3 point)
     {
@@ -984,8 +1636,11 @@ public class CatShadowMovement : MonoBehaviour
             point -
             flashlight.transform.position;
 
-        if (toPoint.magnitude > flashlight.range)
+        if (toPoint.magnitude >
+            flashlight.range)
+        {
             return false;
+        }
 
         float angle = Vector3.Angle(
             flashlight.transform.forward,
@@ -1033,63 +1688,5 @@ public class CatShadowMovement : MonoBehaviour
     {
         rb.linearVelocity = Vector2.zero;
         rb.angularVelocity = 0f;
-    }
-
-    // ==========================================
-    // SHADOW APPEARANCE
-    // ==========================================
-
-    void UpdateShaderProperties()
-    {
-        float outerAngle =
-            flashlight.spotAngle * 0.5f;
-
-        float innerAngle =
-            outerAngle * solidAreaRatio;
-
-        foreach (Renderer rend in catRenderers)
-        {
-            rend.GetPropertyBlock(propertyBlock);
-
-            propertyBlock.SetVector(
-                "_LightPosition",
-                flashlight.transform.position
-            );
-
-            propertyBlock.SetVector(
-                "_LightDirection",
-                flashlight.transform.forward
-            );
-
-            propertyBlock.SetFloat(
-                "_LightRange",
-                flashlight.range
-            );
-
-            propertyBlock.SetFloat(
-                "_InnerAngle",
-                innerAngle
-            );
-
-            propertyBlock.SetFloat(
-                "_OuterAngle",
-                outerAngle
-            );
-
-            propertyBlock.SetColor(
-                "_ShadowColor",
-                shadowColor
-            );
-
-            rend.SetPropertyBlock(propertyBlock);
-        }
-    }
-
-    void SetVisibility(bool visible)
-    {
-        foreach (Renderer rend in catRenderers)
-        {
-            rend.enabled = visible;
-        }
     }
 }

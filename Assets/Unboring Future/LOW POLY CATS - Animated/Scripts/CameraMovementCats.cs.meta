@@ -1,0 +1,18 @@
+fileFormatVersion: 2
+guid: f97b7c383db18fc4da382517926d80c9
+MonoImporter:
+  externalObjects: {}
+  serializedVersion: 2
+  defaultReferences: []
+  executionOrder: 0
+  icon: {instanceID: 0}
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 290005
+  packageName: LOW POLY CATS - Animated
+  packageVersion: 1.1
+  assetPath: Assets/Unboring Future/LOW POLY CATS - Animated/Scripts/CameraMovementCats.cs
+  uploadId: 774198
