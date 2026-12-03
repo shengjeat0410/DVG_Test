@@ -2327,6 +2327,7 @@ MonoBehaviour:
   playerCamera: {fileID: 330585545}
   pickupRange: 3
   equippedRotation: {x: 0, y: 0, z: 0}
+  spillLight: {fileID: 0}
   hasFlashlight: 0
 --- !u!1 &2018152518
 GameObject:

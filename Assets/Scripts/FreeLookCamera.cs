@@ -1,4 +1,3 @@
-
 using UnityEngine;
 
 public class FreeLookCamera : MonoBehaviour
@@ -16,6 +15,10 @@ public class FreeLookCamera : MonoBehaviour
 
     void Update()
     {
+        // Prevent camera movement while paused
+        if (Time.timeScale == 0f)
+            return;
+
         // Press ESC to release the mouse
         if (Input.GetKeyDown(KeyCode.Escape))
         {
@@ -34,14 +37,24 @@ public class FreeLookCamera : MonoBehaviour
             return;
         }
 
-        // Only rotate the camera when the cursor is locked
-        float mouseX = Input.GetAxis("Mouse X") * mouseSensitivity;
-        float mouseY = Input.GetAxis("Mouse Y") * mouseSensitivity;
+        // Read the latest sensitivity setting
+        float sensitivityMultiplier =
+            PlayerPrefs.GetFloat("MouseSensitivity", 1f);
+
+        float finalSensitivity =
+            mouseSensitivity * sensitivityMultiplier;
+
+        float mouseX =
+            Input.GetAxis("Mouse X") * finalSensitivity;
+
+        float mouseY =
+            Input.GetAxis("Mouse Y") * finalSensitivity;
 
         pitch -= mouseY;
         pitch = Mathf.Clamp(pitch, -89f, 89f);
 
-        transform.localRotation = Quaternion.Euler(pitch, 0f, 0f);
+        transform.localRotation =
+            Quaternion.Euler(pitch, 0f, 0f);
 
         playerBody.Rotate(Vector3.up * mouseX);
     }

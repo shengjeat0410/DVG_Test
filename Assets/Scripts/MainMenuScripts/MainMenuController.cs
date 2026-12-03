@@ -1,25 +1,196 @@
+using System.Collections;
 using UnityEngine;
+using UnityEngine.UI;
 using UnityEngine.SceneManagement;
 
 public class MainMenuController : MonoBehaviour
 {
     [Header("Game Scene")]
-    public string gameSceneName;
+    public string gameSceneName = "SampleScene";
+
+    [Header("Main Menu UI")]
+    public Button continueButton;
+
+    [Header("Settings UI")]
+    public GameObject settingsPanel;
+    public Slider volumeSlider;
+    public Slider bgmSlider;
+    public Slider sfxSlider;
+    public Slider sensitivitySlider;
+
+    [Header("Audio Sources")]
+    public AudioSource bgmSource;
+    public AudioSource sfxSource;
+
+    [Header("Volume Curve")]
+    public float volumeExponent = 2f;
+
+    [Header("Button Sound Delay")]
+    public float transitionDelay = 0.25f;
+
+    private const string SaveKey = "SavedScene";
+    private bool isTransitioning = false;
+
+    private float baseBGMVolume;
+    private float baseSFXVolume;
+
+    private void Start()
+    {
+        // Store original Audio Source volumes
+        baseBGMVolume = bgmSource.volume;
+        baseSFXVolume = sfxSource.volume;
+
+        // Load saved settings
+        float volume = PlayerPrefs.GetFloat("MasterVolume", 1f);
+        float bgm = PlayerPrefs.GetFloat("BGMVolume", 1f);
+        float sfx = PlayerPrefs.GetFloat("SFXVolume", 1f);
+        float sensitivity = PlayerPrefs.GetFloat("MouseSensitivity", 1f);
+
+        // Apply saved audio settings with volume curve
+        AudioListener.volume = ConvertVolume(volume);
+        bgmSource.volume = baseBGMVolume * ConvertVolume(bgm);
+        sfxSource.volume = baseSFXVolume * ConvertVolume(sfx);
+
+        // Update sliders
+        volumeSlider.SetValueWithoutNotify(volume);
+        bgmSlider.SetValueWithoutNotify(bgm);
+        sfxSlider.SetValueWithoutNotify(sfx);
+        sensitivitySlider.SetValueWithoutNotify(sensitivity);
+
+        // Connect sliders
+        volumeSlider.onValueChanged.AddListener(SetVolume);
+        bgmSlider.onValueChanged.AddListener(SetBGMVolume);
+        sfxSlider.onValueChanged.AddListener(SetSFXVolume);
+        sensitivitySlider.onValueChanged.AddListener(SetSensitivity);
+
+        // Hide Settings Panel
+        settingsPanel.SetActive(false);
+
+        // Check saved game
+        string savedScene = PlayerPrefs.GetString(SaveKey, "");
+
+        continueButton.interactable =
+            !string.IsNullOrEmpty(savedScene) &&
+            Application.CanStreamedLevelBeLoaded(savedScene);
+
+        // Show cursor in Main Menu
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
+    }
+
+    // Convert linear slider value into a volume curve
+    private float ConvertVolume(float value)
+    {
+        return Mathf.Pow(
+            Mathf.Clamp01(value),
+            Mathf.Max(0.1f, volumeExponent)
+        );
+    }
 
     public void NewGame()
     {
-        if (string.IsNullOrEmpty(gameSceneName))
+        if (isTransitioning)
+            return;
+
+        if (!Application.CanStreamedLevelBeLoaded(gameSceneName))
         {
-            Debug.LogWarning("Game scene is not assigned!");
+            Debug.LogWarning("Game scene is not available!");
             return;
         }
 
+        // Create or overwrite saved progress
+        PlayerPrefs.SetString(SaveKey, gameSceneName);
+        PlayerPrefs.Save();
+
+        StartCoroutine(LoadSceneWithDelay(gameSceneName));
+    }
+
+    public void ContinueGame()
+    {
+        if (isTransitioning)
+            return;
+
+        string savedScene = PlayerPrefs.GetString(SaveKey, "");
+
+        if (string.IsNullOrEmpty(savedScene) ||
+            !Application.CanStreamedLevelBeLoaded(savedScene))
+        {
+            Debug.LogWarning("No valid saved game found!");
+            return;
+        }
+
+        StartCoroutine(LoadSceneWithDelay(savedScene));
+    }
+
+    private IEnumerator LoadSceneWithDelay(string sceneName)
+    {
+        isTransitioning = true;
+
+        yield return new WaitForSecondsRealtime(transitionDelay);
+
         Time.timeScale = 1f;
-        SceneManager.LoadScene(gameSceneName);
+        SceneManager.LoadScene(sceneName);
+    }
+
+    public void OpenSettings()
+    {
+        if (isTransitioning)
+            return;
+
+        settingsPanel.SetActive(true);
+    }
+
+    public void CloseSettings()
+    {
+        if (isTransitioning)
+            return;
+
+        settingsPanel.SetActive(false);
+        PlayerPrefs.Save();
+    }
+
+    // Master Volume
+    public void SetVolume(float value)
+    {
+        AudioListener.volume = ConvertVolume(value);
+        PlayerPrefs.SetFloat("MasterVolume", value);
+    }
+
+    // BGM Volume
+    public void SetBGMVolume(float value)
+    {
+        bgmSource.volume = baseBGMVolume * ConvertVolume(value);
+        PlayerPrefs.SetFloat("BGMVolume", value);
+    }
+
+    // SFX Volume
+    public void SetSFXVolume(float value)
+    {
+        sfxSource.volume = baseSFXVolume * ConvertVolume(value);
+        PlayerPrefs.SetFloat("SFXVolume", value);
+    }
+
+    // Mouse Sensitivity
+    public void SetSensitivity(float value)
+    {
+        PlayerPrefs.SetFloat("MouseSensitivity", value);
     }
 
     public void ExitGame()
     {
+        if (isTransitioning)
+            return;
+
+        PlayerPrefs.Save();
+        StartCoroutine(ExitWithDelay());
+    }
+
+    private IEnumerator ExitWithDelay()
+    {
+        isTransitioning = true;
+
+        yield return new WaitForSecondsRealtime(transitionDelay);
+
         Debug.Log("Exiting game...");
 
 #if UNITY_EDITOR
