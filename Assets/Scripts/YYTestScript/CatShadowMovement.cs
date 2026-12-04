@@ -8,6 +8,7 @@ public class CatShadowMovement : MonoBehaviour
     [Header("References")]
     public Light flashlight;
     public Transform shadowPlane;
+    public PolygonCollider2D windowBoundary;
     public CatShadowAnimation catAnimation;
 
     [Header("Movement Settings")]
@@ -87,6 +88,73 @@ public class CatShadowMovement : MonoBehaviour
     public bool IsJumping => isJumping || isFalling;
     public float CurrentMoveSpeed { get; private set; }
     public float FacingDirection { get; private set; } = 1f;
+    [Header("Window Transition")]
+    [SerializeField] private bool isTransitioning;
+
+    private Vector3 transitionTarget;
+    private float transitionSpeed;
+
+    public bool IsTransitioning => isTransitioning;
+
+    public void WalkToTransitionPoint(
+        Transform target, float speed)
+    {
+        if (target == null)
+            return;
+
+        isTransitioning = true;
+        transitionTarget = target.position;
+        transitionSpeed = Mathf.Max(0.01f, speed);
+
+        isJumping = false;
+        isFalling = false;
+        isChasing = false;
+
+        supportingShadow = null;
+
+        ResetFollowSpeed();
+        ResetTargetTracking();
+        ResetJumpIntention();
+    }
+
+    void UpdateTransitionMovement()
+    {
+        Vector3 previousPosition = transform.position;
+
+        Vector3 nextPosition = Vector3.MoveTowards(
+            previousPosition,
+            transitionTarget,
+            transitionSpeed * Time.deltaTime
+        );
+
+        Vector3 direction = nextPosition - previousPosition;
+
+        float horizontalMovement = Vector3.Dot(
+            direction,
+            shadowPlane.right
+        );
+
+        if (Mathf.Abs(horizontalMovement) > 0.00001f)
+        {
+            FacingDirection = Mathf.Sign(horizontalMovement);
+        }
+
+        transform.position = nextPosition;
+
+        CurrentMoveSpeed = direction.magnitude /
+            Mathf.Max(Time.deltaTime, 0.0001f);
+
+        currentState = "Window Transition";
+
+        if (Vector3.Distance(
+            nextPosition, transitionTarget) < 0.001f)
+        {
+            isTransitioning = false;
+            CurrentMoveSpeed = 0f;
+            lastSafePosition = GetPlanePosition();
+            lastSafeShadow = null;
+        }
+    }
 
     private Rigidbody2D rb;
     private Collider2D catCollider;
@@ -126,11 +194,25 @@ public class CatShadowMovement : MonoBehaviour
         rb.useFullKinematicContacts = false;
         rb.interpolation = RigidbodyInterpolation2D.None;
 
-        feetOffset =
-            transform.position.y -
-            catCollider.bounds.min.y;
+        BoxCollider2D box = catCollider as BoxCollider2D;
 
-        lastSafePosition = rb.position;
+        if (box != null)
+        {
+            feetOffset =
+                (box.size.y * 0.5f - box.offset.y)
+                * Mathf.Abs(transform.lossyScale.y);
+        }
+        else
+        {
+            feetOffset = 0.12f;
+        }
+
+        if (shadowPlane != null && !UsesWorldXY())
+        {
+            rb.simulated = false;
+        }
+
+        lastSafePosition = GetPlanePosition();
     }
 
     // ==========================================
@@ -140,6 +222,12 @@ public class CatShadowMovement : MonoBehaviour
     void LateUpdate()
     {
         CurrentMoveSpeed = 0f;
+
+        if (isTransitioning)
+        {
+            UpdateTransitionMovement();
+            return;
+        }
 
         if (flashlight == null || shadowPlane == null)
         {
@@ -216,6 +304,21 @@ public class CatShadowMovement : MonoBehaviour
                 return;
             }
         }
+        if (!hasTarget)
+        {
+            isChasing = false;
+
+            ResetFollowSpeed();
+            ResetTargetTracking();
+            ResetJumpIntention();
+
+            distanceToLight = 0f;
+
+            FreezeCat();
+
+            currentState = "Aiming Outside Window";
+            return;
+        }
 
         // Follow the supporting shadow.
         if (!supportingShadow.TryGetSurfacePoint(
@@ -264,14 +367,7 @@ public class CatShadowMovement : MonoBehaviour
             ? "Idle"
             : "Seeking Light";
 
-        if (!hasTarget)
-        {
-            ResetFollowSpeed();
-            ResetJumpIntention();
-
-            currentState = "Waiting For Light";
-            return;
-        }
+       
 
         // Check intentional jumping.
         if (Time.time >= nextJumpTime)
@@ -523,9 +619,61 @@ public class CatShadowMovement : MonoBehaviour
     // FLASHLIGHT TARGET
     // ==========================================
 
-    bool GetFlashlightTarget(out Vector3 target)
+
+    bool IsInsideWindow(Vector3 worldPoint)
+    {
+        if (windowBoundary == null)
+            return false;
+
+        Vector3 localPoint =
+            windowBoundary.transform.InverseTransformPoint(worldPoint);
+
+        Vector2 point = new Vector2(
+            localPoint.x,
+            localPoint.y
+        ) - windowBoundary.offset;
+
+        for (int path = 0; path < windowBoundary.pathCount; path++)
+        {
+            Vector2[] polygon = windowBoundary.GetPath(path);
+
+            bool inside = false;
+
+            for (int i = 0, j = polygon.Length - 1;
+                 i < polygon.Length;
+                 j = i++)
+            {
+                Vector2 a = polygon[i];
+                Vector2 b = polygon[j];
+
+                if ((a.y > point.y) != (b.y > point.y))
+                {
+                    float intersectionX =
+                        (b.x - a.x) * (point.y - a.y) /
+                        (b.y - a.y) + a.x;
+
+                    if (point.x < intersectionX)
+                        inside = !inside;
+                }
+            }
+
+            if (inside)
+                return true;
+        }
+
+        return false;
+    }
+    public bool GetFlashlightTarget(out Vector3 target)
     {
         target = Vector3.zero;
+
+        if (flashlight == null ||
+    shadowPlane == null ||
+    windowBoundary == null ||
+    !flashlight.isActiveAndEnabled)
+        {
+            return false;
+        }
 
         Plane wallPlane = new Plane(
             shadowPlane.forward,
@@ -549,10 +697,21 @@ public class CatShadowMovement : MonoBehaviour
             return false;
         }
 
-        target = lightRay.GetPoint(distance);
+        Vector3 worldTarget = lightRay.GetPoint(distance);
+
+        // Reject targets outside the current window.
+        if (!IsInsideWindow(worldTarget))
+        {
+            return false;
+        }
+
+        target = shadowPlane.InverseTransformPoint(
+            worldTarget
+        );
 
         return true;
     }
+
 
     // ==========================================
     // INITIAL PLATFORM ATTACHMENT
@@ -560,10 +719,12 @@ public class CatShadowMovement : MonoBehaviour
 
     bool FindSupportingShadow()
     {
-        float currentX = transform.position.x;
+        Vector2 planePosition = GetPlanePosition();
+
+        float currentX = planePosition.x;
 
         float feetY =
-            transform.position.y - feetOffset;
+            planePosition.y - feetOffset;
 
         float closestDistance =
             float.PositiveInfinity;
@@ -1007,7 +1168,7 @@ public class CatShadowMovement : MonoBehaviour
         SaveSafePosition();
         ResetFollowSpeed();
 
-        jumpStart = rb.position;
+        jumpStart = GetPlanePosition();
 
         jumpTargetShadow = targetShadow;
 
@@ -1162,7 +1323,7 @@ public class CatShadowMovement : MonoBehaviour
             return;
         }
 
-        Vector2 currentPosition = rb.position;
+        Vector2 currentPosition = GetPlanePosition();
 
         // Revalidate moving recovery platforms.
         if (!TryGetRecoveryPosition(
@@ -1226,7 +1387,7 @@ public class CatShadowMovement : MonoBehaviour
     {
         recoveryShadow = null;
 
-        Vector2 currentPosition = rb.position;
+        Vector2 currentPosition = GetPlanePosition();
 
         float bestScore =
             float.PositiveInfinity;
@@ -1415,13 +1576,13 @@ public class CatShadowMovement : MonoBehaviour
             SurfaceToCatPosition(surfacePoint);
 
         if (recoveryPosition.y >
-            rb.position.y + 0.01f)
+            GetPlanePosition().y + 0.01f)
         {
             return false;
         }
 
         if (Mathf.Abs(
-            recoveryPosition.x - rb.position.x
+            recoveryPosition.x - GetPlanePosition().x
             ) > recoverySearchDistance)
         {
             return false;
@@ -1542,7 +1703,7 @@ public class CatShadowMovement : MonoBehaviour
 
         lastSafeNormalizedX = normalizedX;
 
-        lastSafePosition = rb.position;
+        lastSafePosition = GetPlanePosition();
     }
 
     void ResetToLastSafePosition()
@@ -1654,7 +1815,26 @@ public class CatShadowMovement : MonoBehaviour
     // ==========================================
     // POSITION HELPERS
     // ==========================================
+    Vector2 GetPlanePosition()
+    {
+        Vector3 localPosition =
+            shadowPlane.InverseTransformPoint(
+                transform.position
+            );
 
+        return new Vector2(
+            localPosition.x,
+            localPosition.y
+        );
+    }
+
+    bool UsesWorldXY()
+    {
+        return Vector3.Dot(
+            shadowPlane.forward,
+            Vector3.forward
+        ) > 0.999f;
+    }
     Vector2 SurfaceToCatPosition(Vector2 surface)
     {
         return new Vector2(
@@ -1667,25 +1847,37 @@ public class CatShadowMovement : MonoBehaviour
 
     Vector3 ToWorld(Vector2 position)
     {
-        return new Vector3(
-            position.x,
-            position.y,
-            transform.position.z
+        return shadowPlane.TransformPoint(
+            new Vector3(
+                position.x,
+                position.y,
+                0f
+            )
         );
     }
 
     void MoveCat(Vector2 position)
     {
-        rb.position = position;
+        Vector3 worldPosition = ToWorld(position);
 
-        transform.position =
-            ToWorld(position);
+        if (rb.simulated && UsesWorldXY())
+        {
+            rb.position = new Vector2(
+                worldPosition.x,
+                worldPosition.y
+            );
+        }
+
+        transform.position = worldPosition;
 
         FreezeCat();
     }
 
     void FreezeCat()
     {
+        if (rb == null || !rb.simulated)
+            return;
+
         rb.linearVelocity = Vector2.zero;
         rb.angularVelocity = 0f;
     }

@@ -10,7 +10,16 @@ public class ShadowProjection : MonoBehaviour
 {
     [Header("References")]
     public Light flashlight;
+    public GameObject sourceRoot;
     public MeshFilter sourceObject;
+
+    private MeshFilter[] sourceMeshes;
+
+    [Header("Window Boundary")]
+    public PolygonCollider2D windowBoundary;
+
+    private List<Vector2> boundaryHull =
+        new List<Vector2>();
 
     [Header("Shadow Fade Settings")]
     [Range(0f, 0.99f)]
@@ -83,12 +92,23 @@ public class ShadowProjection : MonoBehaviour
             new MaterialPropertyBlock();
     }
 
+
     void LateUpdate()
     {
         if (flashlight == null ||
-            sourceObject == null ||
-            sourceObject.sharedMesh == null ||
             !flashlight.isActiveAndEnabled)
+        {
+            HideShadow();
+            return;
+        }
+
+        if (sourceMeshes == null ||
+            sourceMeshes.Length == 0)
+        {
+            RefreshSourceMeshes();
+        }
+
+        if (sourceMeshes.Length == 0)
         {
             HideShadow();
             return;
@@ -107,45 +127,79 @@ public class ShadowProjection : MonoBehaviour
         List<Vector2> points =
             new List<Vector2>();
 
-        foreach (Vector3 vertex in
-                 sourceObject.sharedMesh.vertices)
+        // Collect geometry from all furniture meshes.
+        foreach (MeshFilter meshFilter in sourceMeshes)
         {
-            Vector3 worldVertex =
-                sourceObject.transform.TransformPoint(
-                    vertex
-                );
+            if (meshFilter == null ||
+                meshFilter.sharedMesh == null ||
+                !meshFilter.gameObject.activeInHierarchy)
+            {
+                continue;
+            }
 
-            Vector3 direction =
-                worldVertex - lightPos;
+            Mesh mesh = meshFilter.sharedMesh;
 
-            if (direction.sqrMagnitude < 0.000001f)
+            if (!mesh.isReadable)
                 continue;
 
-            Ray ray = new Ray(
-                lightPos,
-                direction
-            );
-
-            if (plane.Raycast(
-                ray,
-                out float distance))
+            foreach (Vector3 vertex in mesh.vertices)
             {
-                Vector3 projected =
-                    ray.GetPoint(distance);
-
-                Vector3 local =
-                    transform.InverseTransformPoint(
-                        projected
+                Vector3 worldVertex =
+                    meshFilter.transform.TransformPoint(
+                        vertex
                     );
 
-                points.Add(
-                    new Vector2(local.x, local.y)
+                Vector3 direction =
+                    worldVertex - lightPos;
+
+                if (direction.sqrMagnitude < 0.000001f)
+                    continue;
+
+                Ray ray = new Ray(
+                    lightPos,
+                    direction
                 );
+
+                if (plane.Raycast(
+                    ray,
+                    out float distance))
+                {
+                    // Only project objects behind the surface.
+                    if (distance >= direction.magnitude)
+                        continue;
+
+                    Vector3 projected =
+                        ray.GetPoint(distance);
+
+                    Vector3 local =
+                        transform.InverseTransformPoint(
+                            projected
+                        );
+
+                    points.Add(
+                        new Vector2(local.x, local.y)
+                    );
+                }
             }
         }
 
         List<Vector2> hull =
-            ConvexHull(points);
+    ConvexHull(points);
+
+        boundaryHull.Clear();
+
+        if (windowBoundary != null)
+        {
+            boundaryHull = GetWindowBoundary();
+
+            if (boundaryHull.Count < 3)
+            {
+                HideShadow();
+                return;
+            }
+
+            hull = ClipToWindow(hull, boundaryHull);
+        }
 
         if (hull.Count < 3)
         {
@@ -154,11 +208,28 @@ public class ShadowProjection : MonoBehaviour
         }
 
         UpdateShadow(hull);
-
-        // Store the latest individual shadow geometry.
         UpdateSurfaceData(hull);
     }
 
+    public void RefreshSourceMeshes()
+    {
+        if (sourceRoot != null)
+        {
+            sourceMeshes =
+                sourceRoot.GetComponentsInChildren<MeshFilter>(false);
+        }
+        else if (sourceObject != null)
+        {
+            sourceMeshes = new MeshFilter[]
+            {
+            sourceObject
+            };
+        }
+        else
+        {
+            sourceMeshes = new MeshFilter[0];
+        }
+    }
     // ==========================================
     // SHADOW PLATFORM TRACKING
     // ==========================================
@@ -170,33 +241,32 @@ public class ShadowProjection : MonoBehaviour
         MinX = float.PositiveInfinity;
         MaxX = float.NegativeInfinity;
 
+        Transform plane = transform.parent;
+
+        if (plane == null)
+        {
+            HasValidShadow = false;
+            return;
+        }
+
         foreach (Vector2 point in hull)
         {
-            Vector3 worldPoint =
-                transform.TransformPoint(
-                    new Vector3(
-                        point.x,
-                        point.y,
-                        0f
-                    )
-                );
+            Vector3 worldPoint = transform.TransformPoint(
+                new Vector3(point.x, point.y, 0f)
+            );
+
+            Vector3 planePoint =
+                plane.InverseTransformPoint(worldPoint);
 
             worldHull.Add(
                 new Vector2(
-                    worldPoint.x,
-                    worldPoint.y
+                    planePoint.x,
+                    planePoint.y
                 )
             );
 
-            MinX = Mathf.Min(
-                MinX,
-                worldPoint.x
-            );
-
-            MaxX = Mathf.Max(
-                MaxX,
-                worldPoint.x
-            );
+            MinX = Mathf.Min(MinX, planePoint.x);
+            MaxX = Mathf.Max(MaxX, planePoint.x);
         }
 
         HasValidShadow =
@@ -530,8 +600,13 @@ public class ShadowProjection : MonoBehaviour
             );
 
             Vector2 outerPoint =
-                current +
-                outward * (edgeSoftness / miter);
+    current +
+    outward * (edgeSoftness / miter);
+
+            outerPoint = ClampFeatherToWindow(
+                current,
+                outerPoint
+            );
 
             vertices[i] = new Vector3(
                 current.x,
@@ -599,8 +674,17 @@ public class ShadowProjection : MonoBehaviour
 
     void HideShadow()
     {
-        shadowRenderer.enabled = false;
-        shadowCollider.enabled = false;
+        shadowRenderer.enabled = true;
+
+        bool usesWorldXY =
+            Mathf.Abs(
+                Vector3.Dot(
+                    transform.forward,
+                    Vector3.forward
+                )
+            ) > 0.999f;
+
+        shadowCollider.enabled = usesWorldXY;
 
         HasValidShadow = false;
         worldHull.Clear();
@@ -683,4 +767,215 @@ public class ShadowProjection : MonoBehaviour
         if (shadowMesh != null)
             Destroy(shadowMesh);
     }
+
+
+    List<Vector2> GetWindowBoundary()
+    {
+        List<Vector2> points = new List<Vector2>();
+
+        if (windowBoundary == null ||
+            windowBoundary.pathCount == 0)
+        {
+            return points;
+        }
+
+        Vector2[] path = windowBoundary.GetPath(0);
+
+        foreach (Vector2 point in path)
+        {
+            Vector2 offsetPoint =
+                point + windowBoundary.offset;
+
+            Vector3 worldPoint =
+                windowBoundary.transform.TransformPoint(
+                    new Vector3(
+                        offsetPoint.x,
+                        offsetPoint.y,
+                        0f
+                    )
+                );
+
+            Vector3 localPoint =
+                transform.InverseTransformPoint(worldPoint);
+
+            points.Add(
+                new Vector2(
+                    localPoint.x,
+                    localPoint.y
+                )
+            );
+        }
+
+        return ConvexHull(points);
+    }
+
+
+    // ==========================================
+    // POLYGON CLIPPING
+    // ==========================================
+
+    List<Vector2> ClipToWindow(
+        List<Vector2> subject,
+        List<Vector2> boundary)
+    {
+        List<Vector2> output =
+            new List<Vector2>(subject);
+
+        for (int i = 0; i < boundary.Count; i++)
+        {
+            if (output.Count == 0)
+                break;
+
+            Vector2 edgeA = boundary[i];
+
+            Vector2 edgeB =
+                boundary[(i + 1) % boundary.Count];
+
+            List<Vector2> input =
+                new List<Vector2>(output);
+
+            output.Clear();
+
+            Vector2 previous =
+                input[input.Count - 1];
+
+            bool previousInside =
+                Cross(edgeA, edgeB, previous) >= 0f;
+
+            foreach (Vector2 current in input)
+            {
+                bool currentInside =
+                    Cross(edgeA, edgeB, current) >= 0f;
+
+                if (currentInside != previousInside)
+                {
+                    output.Add(
+                        GetBoundaryIntersection(
+                            previous,
+                            current,
+                            edgeA,
+                            edgeB
+                        )
+                    );
+                }
+
+                if (currentInside)
+                {
+                    output.Add(current);
+                }
+
+                previous = current;
+                previousInside = currentInside;
+            }
+        }
+
+        if (output.Count < 3)
+            return new List<Vector2>();
+
+        output = ConvexHull(output);
+
+        float area = 0f;
+
+        for (int i = 0; i < output.Count; i++)
+        {
+            Vector2 a = output[i];
+            Vector2 b = output[(i + 1) % output.Count];
+
+            area += a.x * b.y - b.x * a.y;
+        }
+
+        if (Mathf.Abs(area) < 0.000001f)
+            output.Clear();
+
+        return output;
+    }
+
+
+    // ==========================================
+    // BOUNDARY INTERSECTION
+    // ==========================================
+
+    Vector2 GetBoundaryIntersection(
+        Vector2 start,
+        Vector2 end,
+        Vector2 edgeA,
+        Vector2 edgeB)
+    {
+        float startSide =
+            Cross(edgeA, edgeB, start);
+
+        float endSide =
+            Cross(edgeA, edgeB, end);
+
+        float denominator =
+            startSide - endSide;
+
+        if (Mathf.Abs(denominator) < 0.0000001f)
+            return start;
+
+        float t = Mathf.Clamp01(
+            startSide / denominator
+        );
+
+        return Vector2.Lerp(start, end, t);
+    }
+
+
+    // ==========================================
+    // RESTRICT SOFT SHADOW EDGES
+    // ==========================================
+
+    Vector2 ClampFeatherToWindow(
+        Vector2 innerPoint,
+        Vector2 outerPoint)
+    {
+        if (boundaryHull.Count < 3)
+            return outerPoint;
+
+        float maxT = 1f;
+
+        for (int i = 0; i < boundaryHull.Count; i++)
+        {
+            Vector2 a = boundaryHull[i];
+
+            Vector2 b =
+                boundaryHull[
+                    (i + 1) % boundaryHull.Count
+                ];
+
+            float innerSide =
+                Mathf.Max(
+                    0f,
+                    Cross(a, b, innerPoint)
+                );
+
+            float outerSide =
+                Cross(a, b, outerPoint);
+
+            if (outerSide < 0f)
+            {
+                float denominator =
+                    innerSide - outerSide;
+
+                if (denominator > 0.0000001f)
+                {
+                    float t =
+                        innerSide / denominator;
+
+                    maxT = Mathf.Min(maxT, t);
+                }
+                else
+                {
+                    maxT = 0f;
+                }
+            }
+        }
+
+        return Vector2.Lerp(
+            innerPoint,
+            outerPoint,
+            Mathf.Clamp01(maxT)
+        );
+    }
+
 }
