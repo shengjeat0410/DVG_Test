@@ -10,6 +10,8 @@ public class FlashlightToggle : MonoBehaviour
     public Transform torchEquipPoint;
     public Camera playerCamera;
     public float pickupRange = 3f;
+    public bool HasFlashlight => hasFlashlight;
+    public Animator swayAnimator;
 
     [Header("装备后的模型角度")]
     public Vector3 equippedRotation = Vector3.zero;
@@ -47,6 +49,10 @@ public class FlashlightToggle : MonoBehaviour
         {
             SetFlashlightState(!flashlight.enabled);
         }
+
+        if (swayAnimator != null)
+            swayAnimator.SetBool("walking",
+                Input.GetAxisRaw("Horizontal") != 0 || Input.GetAxisRaw("Vertical") != 0);
     }
 
     void SetFlashlightState(bool isOn)
@@ -89,6 +95,8 @@ public class FlashlightToggle : MonoBehaviour
     void EquipFlashlight()
     {
         hasFlashlight = true;
+
+        if (swayAnimator != null) swayAnimator.enabled = true;
 
         foreach (Collider col in
             torchModel.GetComponentsInChildren<Collider>())

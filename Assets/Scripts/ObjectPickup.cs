@@ -13,6 +13,7 @@ public class ObjectPickup : MonoBehaviour
     public float maxDistance = 4f;
 
     private Rigidbody heldObject;
+    public bool IsHolding => heldObject != null;
 
     void Update()
     {
