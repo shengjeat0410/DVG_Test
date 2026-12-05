@@ -531,9 +531,25 @@ public class ShadowProjection : MonoBehaviour
             flashlight.transform.forward
         );
 
+        FlashlightToggle settings =
+    flashlight.GetComponent<FlashlightToggle>();
+
+        float controlRange = settings != null
+            ? settings.shadowControlRange
+            : flashlight.range;
+
+        float fadeDistance = settings != null
+            ? settings.shadowFadeDistance
+            : 1f;
+
         propertyBlock.SetFloat(
             "_LightRange",
-            flashlight.range
+            controlRange
+        );
+
+        propertyBlock.SetFloat(
+            "_FadeDistance",
+            fadeDistance
         );
 
         propertyBlock.SetFloat(
@@ -669,12 +685,6 @@ public class ShadowProjection : MonoBehaviour
         );
 
         shadowRenderer.enabled = true;
-        shadowCollider.enabled = true;
-    }
-
-    void HideShadow()
-    {
-        shadowRenderer.enabled = true;
 
         bool usesWorldXY =
             Mathf.Abs(
@@ -685,6 +695,12 @@ public class ShadowProjection : MonoBehaviour
             ) > 0.999f;
 
         shadowCollider.enabled = usesWorldXY;
+    }
+
+    void HideShadow()
+    {
+        shadowRenderer.enabled = false;
+        shadowCollider.enabled = false;
 
         HasValidShadow = false;
         worldHull.Clear();

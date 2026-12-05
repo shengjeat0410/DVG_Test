@@ -159,7 +159,7 @@ public class CatWindowSwitcher : MonoBehaviour
                 () => !nextCat.IsTransitioning
             );
         }
-
+        nextCat.WaitForWindowAim();
         nextCat.enabled = !freezeNextCat;
 
         transitioning = false;

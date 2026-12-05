@@ -291,21 +291,21 @@ public class CatShadowAnimation : MonoBehaviour
 
         float targetBlendSpeed;
 
-        bool stoppingRequested =
-            animator.GetInteger(StopGaitHash) > 0;
-
         if (moving)
         {
             targetBlendSpeed =
                 GetBlendSpeed(actualSpeed);
         }
-        else if (wasMoving || stoppingRequested)
-        {
-            targetBlendSpeed = blendSpeed;
-        }
         else
         {
             targetBlendSpeed = 0f;
+
+            animator.SetInteger(StartGaitHash, 0);
+
+            if (movement.CurrentState == "Outside Control Range")
+            {
+                animator.SetInteger(StopGaitHash, 0);
+            }
         }
 
         blendSpeed = Mathf.Lerp(

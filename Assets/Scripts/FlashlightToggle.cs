@@ -10,6 +10,13 @@ public class FlashlightToggle : MonoBehaviour
     public Transform torchEquipPoint;
     public Camera playerCamera;
     public float pickupRange = 3f;
+
+    [Header("Shadow Interaction")]
+    [Min(0.1f)]
+    public float shadowControlRange = 5f;
+
+    [Min(0f)]
+    public float shadowFadeDistance = 1f;
     public bool HasFlashlight => hasFlashlight;
     public Animator swayAnimator;
 

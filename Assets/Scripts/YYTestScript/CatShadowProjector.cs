@@ -10,6 +10,7 @@ public class CatShadowProjector : MonoBehaviour
     [Header("References")]
     public Camera shadowCamera;
     public Light flashlight;
+    public Transform catRoot;
 
     [Header("Window Boundary")]
     public PolygonCollider2D windowBoundary;
@@ -158,9 +159,26 @@ public class CatShadowProjector : MonoBehaviour
         }
 
         bool lightOn =
-            flashlight.isActiveAndEnabled;
+    flashlight.isActiveAndEnabled;
+
+        FlashlightToggle settings =
+            flashlight.GetComponent<FlashlightToggle>();
+
+        bool withinRange = false;
+
+        if (settings != null && catRoot != null)
+        {
+            float distance = Vector3.Distance(
+                flashlight.transform.position,
+                catRoot.position
+            );
+
+            withinRange =
+                distance <= settings.shadowControlRange;
+        }
 
         shadowRenderer.enabled = lightOn;
+
         shadowCamera.enabled = lightOn;
 
         if (!lightOn)
@@ -231,6 +249,20 @@ public class CatShadowProjector : MonoBehaviour
         propertyBlock.SetFloat(
             "_OuterAngle",
             outerAngle
+        );
+
+        propertyBlock.SetFloat(
+    "_LightRange",
+    settings != null
+        ? settings.shadowControlRange
+        : flashlight.range
+);
+
+        propertyBlock.SetFloat(
+            "_FadeDistance",
+            settings != null
+                ? settings.shadowFadeDistance
+                : 1f
         );
 
         shadowRenderer.SetPropertyBlock(

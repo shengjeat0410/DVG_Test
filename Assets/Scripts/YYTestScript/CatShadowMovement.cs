@@ -9,6 +9,7 @@ public class CatShadowMovement : MonoBehaviour
     public Light flashlight;
     public Transform shadowPlane;
     public PolygonCollider2D windowBoundary;
+    public PolygonCollider2D otherWindowBoundary;
     public CatShadowAnimation catAnimation;
 
     [Header("Movement Settings")]
@@ -29,6 +30,14 @@ public class CatShadowMovement : MonoBehaviour
     private Vector3 targetVelocity;
     private bool targetInitialized;
     private float currentFollowSpeed;
+
+    [Header("Initial Platform Settings")]
+    public ShadowProjection initialSupportingShadow;
+
+    [Range(0f, 1f)]
+    public float initialPlatformPosition = 0.5f;
+
+    private bool initialPlatformAssigned = false;
 
     [Header("Shadow Attachment")]
     public LayerMask shadowLayer;
@@ -93,6 +102,19 @@ public class CatShadowMovement : MonoBehaviour
 
     private Vector3 transitionTarget;
     private float transitionSpeed;
+    private bool waitingForWindowAim;
+
+    public void WaitForWindowAim()
+    {
+        waitingForWindowAim = true;
+
+        supportingShadow = null;
+        isChasing = false;
+
+        ResetFollowSpeed();
+        ResetTargetTracking();
+        ResetJumpIntention();
+    }
 
     public bool IsTransitioning => isTransitioning;
 
@@ -260,11 +282,39 @@ public class CatShadowMovement : MonoBehaviour
             return;
         }
 
+        if (!IsWithinShadowControlRange())
+        {
+            isChasing = false;
+
+            ResetFollowSpeed();
+            ResetTargetTracking();
+            ResetJumpIntention();
+
+            FreezeCat();
+
+            currentState = "Outside Control Range";
+            return;
+        }
         // Update the delayed flashlight target,
         // including while jumping or falling.
         bool hasTarget = GetFlashlightTarget(
             out Vector3 target
         );
+
+        if (waitingForWindowAim)
+        {
+            if (!hasTarget)
+            {
+                ResetFollowSpeed();
+                FreezeCat();
+
+                currentState = "Waiting For Window Aim";
+                return;
+            }
+
+            waitingForWindowAim = false;
+            supportingShadow = null;
+        }
 
         if (hasTarget)
         {
@@ -620,23 +670,24 @@ public class CatShadowMovement : MonoBehaviour
     // ==========================================
 
 
-    bool IsInsideWindow(Vector3 worldPoint)
+
+    bool IsInsideWindow(
+        PolygonCollider2D boundary,
+        Vector3 worldPoint)
     {
-        if (windowBoundary == null)
+        if (boundary == null)
             return false;
 
         Vector3 localPoint =
-            windowBoundary.transform.InverseTransformPoint(worldPoint);
+            boundary.transform.InverseTransformPoint(worldPoint);
 
-        Vector2 point = new Vector2(
-            localPoint.x,
-            localPoint.y
-        ) - windowBoundary.offset;
+        Vector2 point =
+            new Vector2(localPoint.x, localPoint.y)
+            - boundary.offset;
 
-        for (int path = 0; path < windowBoundary.pathCount; path++)
+        for (int path = 0; path < boundary.pathCount; path++)
         {
-            Vector2[] polygon = windowBoundary.GetPath(path);
-
+            Vector2[] polygon = boundary.GetPath(path);
             bool inside = false;
 
             for (int i = 0, j = polygon.Length - 1;
@@ -649,8 +700,8 @@ public class CatShadowMovement : MonoBehaviour
                 if ((a.y > point.y) != (b.y > point.y))
                 {
                     float intersectionX =
-                        (b.x - a.x) * (point.y - a.y) /
-                        (b.y - a.y) + a.x;
+                        (b.x - a.x) * (point.y - a.y)
+                        / (b.y - a.y) + a.x;
 
                     if (point.x < intersectionX)
                         inside = !inside;
@@ -663,47 +714,71 @@ public class CatShadowMovement : MonoBehaviour
 
         return false;
     }
+
+    bool TryGetWindowHit(
+        PolygonCollider2D boundary,
+        Ray lightRay,
+        out float distance)
+    {
+        distance = 0f;
+
+        if (boundary == null)
+            return false;
+
+        Plane windowPlane = new Plane(
+            boundary.transform.forward,
+            boundary.transform.position
+        );
+
+        if (!windowPlane.Raycast(lightRay, out distance))
+            return false;
+
+        if (distance > flashlight.range)
+            return false;
+
+        Vector3 hitPoint = lightRay.GetPoint(distance);
+
+        return IsInsideWindow(boundary, hitPoint);
+    }
+
     public bool GetFlashlightTarget(out Vector3 target)
     {
         target = Vector3.zero;
 
         if (flashlight == null ||
-    shadowPlane == null ||
-    windowBoundary == null ||
-    !flashlight.isActiveAndEnabled)
+            shadowPlane == null ||
+            windowBoundary == null ||
+            !flashlight.isActiveAndEnabled)
         {
             return false;
         }
-
-        Plane wallPlane = new Plane(
-            shadowPlane.forward,
-            shadowPlane.position
-        );
 
         Ray lightRay = new Ray(
             flashlight.transform.position,
             flashlight.transform.forward
         );
 
-        if (!wallPlane.Raycast(
+        // Check the current window.
+        if (!TryGetWindowHit(
+            windowBoundary,
             lightRay,
-            out float distance))
+            out float currentDistance))
         {
             return false;
         }
 
-        if (distance > flashlight.range)
+        // Check whether the other window is closer.
+        if (TryGetWindowHit(
+            otherWindowBoundary,
+            lightRay,
+            out float otherDistance))
         {
-            return false;
+            if (otherDistance < currentDistance)
+                return false;
         }
 
-        Vector3 worldTarget = lightRay.GetPoint(distance);
-
-        // Reject targets outside the current window.
-        if (!IsInsideWindow(worldTarget))
-        {
-            return false;
-        }
+        Vector3 worldTarget =
+            lightRay.GetPoint(currentDistance);
 
         target = shadowPlane.InverseTransformPoint(
             worldTarget
@@ -713,12 +788,39 @@ public class CatShadowMovement : MonoBehaviour
     }
 
 
+
     // ==========================================
     // INITIAL PLATFORM ATTACHMENT
     // ==========================================
 
     bool FindSupportingShadow()
     {
+        // Assign the specified starting platform once.
+        if (!initialPlatformAssigned &&
+            initialSupportingShadow != null)
+        {
+            if (!IsValidPlatform(initialSupportingShadow))
+                return false;
+
+            if (!initialSupportingShadow.TryGetSurfacePoint(
+                initialPlatformPosition,
+                out Vector2 initialSurface))
+            {
+                return false;
+            }
+
+            supportingShadow = initialSupportingShadow;
+            normalizedX = initialPlatformPosition;
+
+            MoveCat(SurfaceToCatPosition(initialSurface));
+
+            initialPlatformAssigned = true;
+
+            SaveSafePosition();
+
+            return true;
+        }
+
         Vector2 planePosition = GetPlanePosition();
 
         float currentX = planePosition.x;
@@ -921,9 +1023,17 @@ public class CatShadowMovement : MonoBehaviour
     // ==========================================
 
     bool TryStartJump(
-        Vector3 flashlightTarget,
-        Vector2 currentSurface)
+     Vector3 flashlightTarget,
+     Vector2 currentSurface)
     {
+        // Cat must be illuminated before jumping.
+        if (!IsPointInsideLight(transform.position) ||
+            !IsWithinShadowControlRange())
+        {
+            ResetJumpIntention();
+            return false;
+        }
+
         ShadowProjection bestShadow = null;
 
         Vector2 bestLandingPoint =
@@ -1880,5 +1990,27 @@ public class CatShadowMovement : MonoBehaviour
 
         rb.linearVelocity = Vector2.zero;
         rb.angularVelocity = 0f;
+    }
+    bool IsWithinShadowControlRange()
+    {
+        if (flashlight == null)
+            return false;
+
+        FlashlightToggle settings =
+            flashlight.GetComponent<FlashlightToggle>();
+
+        if (settings == null)
+            return false;
+
+        float distance = Vector3.Distance(
+            flashlight.transform.position,
+            transform.position
+        );
+
+        float effectiveRange =
+            settings.shadowControlRange -
+            settings.shadowFadeDistance * 0.5f;
+
+        return distance <= effectiveRange;
     }
 }
