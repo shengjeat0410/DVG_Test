@@ -1,5 +1,5 @@
 using UnityEngine;
-
+using System.Collections;
 [DefaultExecutionOrder(125)]
 public class CatShadowAnimation : MonoBehaviour
 {
@@ -7,6 +7,31 @@ public class CatShadowAnimation : MonoBehaviour
     public CatShadowMovement movement;
     public Animator animator;
     public Transform catVisual;
+
+    public BoyWhisperAudio boyWhisperAudio;
+
+    [Header("Cat Calling Settings")]
+    public CatMeowAudio catMeowAudio;
+    public Camera playerCamera;
+    public Light flashlight;
+
+    [Min(1)] public int minCallsBeforeMeow = 3;
+    [Min(1)] public int maxCallsBeforeMeow = 5;
+
+    [Min(1)] public int minVoiceClipsBeforeMeow = 1;
+    [Min(1)] public int maxVoiceClipsBeforeMeow = 2;
+
+    public float minResponseDelay = 0.3f;
+    public float maxResponseDelay = 0.8f;
+
+    [Header("Calling Debug")]
+    [SerializeField] private bool catVisible;
+    [SerializeField] private int currentCalls;
+    [SerializeField] private int requiredCalls;
+    [SerializeField] private bool waitingForMeow;
+
+    [SerializeField] private int currentVoiceClips;
+    [SerializeField] private int requiredVoiceClips;
 
     [Header("Facing Direction")]
     public float rightFacingY = 90f;
@@ -73,9 +98,29 @@ public class CatShadowAnimation : MonoBehaviour
 
     void Update()
     {
-        if (isSleeping &&
-            Input.GetKeyDown(wakeUpKey))
+        catVisible = IsCatVisible();
+
+        if (!Input.GetKeyDown(wakeUpKey))
+            return;
+
+        if (waitingForMeow)
+            return;
+
+        // Cat is not visible: call the cat.
+        if (!catVisible)
         {
+            CallCat();
+            return;
+        }
+
+        // Cat is visible and sleeping: wake it up.
+        if (isSleeping)
+        {
+            if (boyWhisperAudio != null)
+            {
+                boyWhisperAudio.PlayWhisper();
+            }
+
             currentWakePresses++;
 
             if (currentWakePresses >= requiredWakePresses)
@@ -85,6 +130,147 @@ public class CatShadowAnimation : MonoBehaviour
         }
     }
 
+    bool IsCatVisible()
+    {
+        if (playerCamera == null || flashlight == null)
+            return false;
+
+        if (!flashlight.isActiveAndEnabled)
+            return false;
+
+        Vector3 catPosition = transform.position;
+
+        // Check flashlight distance.
+        FlashlightToggle settings =
+            flashlight.GetComponentInParent<FlashlightToggle>();
+
+        float range = flashlight.range;
+
+        if (settings != null)
+        {
+            range = Mathf.Min(
+                range,
+                settings.shadowControlRange
+            );
+        }
+
+        Vector3 direction =
+            catPosition - flashlight.transform.position;
+
+        if (direction.magnitude > range)
+            return false;
+
+        // Check flashlight cone.
+        float angle = Vector3.Angle(
+            flashlight.transform.forward,
+            direction
+        );
+
+        if (angle > flashlight.spotAngle * 0.5f)
+            return false;
+
+        // Check player camera view.
+        Vector3 viewport =
+            playerCamera.WorldToViewportPoint(catPosition);
+
+        return viewport.z > 0f &&
+               viewport.x >= 0f &&
+               viewport.x <= 1f &&
+               viewport.y >= 0f &&
+               viewport.y <= 1f;
+    }
+
+    void CallCat()
+    {
+        if (boyWhisperAudio == null ||
+            catMeowAudio == null ||
+            waitingForMeow)
+            return;
+
+        if (requiredCalls <= 0)
+        {
+            requiredCalls = Random.Range(
+                minCallsBeforeMeow,
+                maxCallsBeforeMeow + 1
+            );
+
+            requiredVoiceClips = Random.Range(
+                minVoiceClipsBeforeMeow,
+                maxVoiceClipsBeforeMeow + 1
+            );
+        }
+
+        // Every Space press counts.
+        currentCalls++;
+
+        // Only play the required number of voice clips.
+        if (currentVoiceClips < requiredVoiceClips)
+        {
+            if (boyWhisperAudio.PlayCall())
+            {
+                currentVoiceClips++;
+            }
+        }
+
+        // Both requirements must be fulfilled.
+        if (currentCalls >= requiredCalls &&
+            currentVoiceClips >= requiredVoiceClips)
+        {
+            StartCoroutine(CatResponse());
+        }
+    }
+
+    IEnumerator CatResponse()
+    {
+        waitingForMeow = true;
+
+        // Wait until the boy finishes speaking.
+        yield return new WaitUntil(
+            () => !boyWhisperAudio.IsPlaying
+        );
+
+        // Natural response delay.
+        yield return new WaitForSeconds(
+            Random.Range(
+                minResponseDelay,
+                maxResponseDelay
+            )
+        );
+
+        // Play the cat's response.
+        if (catMeowAudio != null)
+        {
+            catMeowAudio.PlayMeow();
+
+            // Wait until the meow finishes.
+            yield return new WaitUntil(
+                () => catMeowAudio == null ||
+                      !catMeowAudio.IsPlaying
+            );
+        }
+
+        // Reset only after the meow finishes.
+        currentCalls = 0;
+        requiredCalls = 0;
+
+        currentVoiceClips = 0;
+        requiredVoiceClips = 0;
+
+        waitingForMeow = false;
+    }
+
+    void OnDisable()
+    {
+        StopAllCoroutines();
+
+        waitingForMeow = false;
+
+        currentCalls = 0;
+        requiredCalls = 0;
+
+        currentVoiceClips = 0;
+        requiredVoiceClips = 0;
+    }
     void LateUpdate()
     {
         if (movement == null ||

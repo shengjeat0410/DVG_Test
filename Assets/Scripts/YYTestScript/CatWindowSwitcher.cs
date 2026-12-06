@@ -14,6 +14,10 @@ public class CatWindowSwitcher : MonoBehaviour
     public Transform entryStart;
     public Transform entryPoint;
 
+    [Header("Transition Platforms")]
+    public ShadowProjection exitPlatform;
+    public ShadowProjection entryPlatform;
+
     [Header("Shadow Displays")]
     public GameObject currentShadowDisplay;
     public GameObject nextShadowDisplay;
@@ -31,9 +35,8 @@ public class CatWindowSwitcher : MonoBehaviour
     [SerializeField] private bool completed;
     [SerializeField] private bool aimingAtCurrentWindow;
     [SerializeField] private bool insideTrigger;
-    [SerializeField] private Vector3 actualPosition;
-    [SerializeField] private Vector3 expectedPosition;
-    [SerializeField] private float distanceFromEntry;
+
+    [SerializeField] private string transitionState;
 
     private BoxCollider2D triggerBox;
 
@@ -44,30 +47,22 @@ public class CatWindowSwitcher : MonoBehaviour
 
     void Update()
     {
-        if (nextCat != null && entryPoint != null)
-        {
-            actualPosition = nextCat.transform.position;
-            expectedPosition = entryPoint.position;
-
-            distanceFromEntry = Vector3.Distance(
-                actualPosition,
-                expectedPosition
-            );
-        }
-
         if (transitioning || completed)
             return;
 
-        if (currentCat == null || nextCat == null ||
-            exitPoint == null || entryStart == null ||
-            entryPoint == null)
+        if (currentCat == null ||
+            nextCat == null ||
+            exitPoint == null ||
+            entryStart == null ||
+            entryPoint == null ||
+            entryPlatform == null)
+        {
             return;
+        }
 
         if (!currentCat.isActiveAndEnabled)
             return;
 
-        // Check whether the flashlight is aimed
-        // inside the current window.
         aimingAtCurrentWindow =
             currentCat.GetFlashlightTarget(out _);
 
@@ -85,18 +80,20 @@ public class CatWindowSwitcher : MonoBehaviour
             Mathf.Abs(difference.y) <=
                 triggerBox.size.y * 0.5f;
 
-        // Do not transition when aiming outside
-        // the current window.
         if (!aimingAtCurrentWindow)
             return;
 
         if (currentCat.IsJumping ||
             currentCat.IsTransitioning)
+        {
             return;
+        }
 
         if (currentCat.catAnimation != null &&
             currentCat.catAnimation.BlockMovement)
+        {
             return;
+        }
 
         if (insideTrigger)
         {
@@ -108,71 +105,106 @@ public class CatWindowSwitcher : MonoBehaviour
     {
         transitioning = true;
 
-        // Walk out of the wide window.
+        transitionState = "Walking To Exit";
+
+        // Walk along the exit shadow platform.
         currentCat.WalkToTransitionPoint(
-            exitPoint, walkingSpeed
+            exitPoint,
+            walkingSpeed,
+            exitPlatform
         );
 
         yield return new WaitUntil(
             () => !currentCat.IsTransitioning
         );
 
+        if (!currentCat.TransitionSucceeded)
+        {
+            transitioning = false;
+            transitionState = "Exit Failed";
+            yield break;
+        }
+
         currentCat.gameObject.SetActive(false);
 
         if (currentShadowDisplay != null)
+        {
             currentShadowDisplay.SetActive(false);
+        }
 
         yield return new WaitForSeconds(switchDelay);
 
-        // Prepare the second cat.
+        transitionState = "Preparing Entry";
+
         nextCat.enabled = false;
 
         Rigidbody2D nextRB =
             nextCat.GetComponent<Rigidbody2D>();
 
         if (nextRB != null)
+        {
             nextRB.simulated = false;
+        }
 
-        Vector3 spawnPosition = skipEntryWalk
-            ? entryPoint.position
-            : entryStart.position;
+        Transform spawnMarker = skipEntryWalk
+            ? entryPoint
+            : entryStart;
 
-        nextCat.transform.position = spawnPosition;
+        nextCat.transform.position =
+            spawnMarker.position;
+
         nextCat.gameObject.SetActive(true);
 
+        // Keep the cat shadow hidden until
+        // it has a valid supporting platform.
         if (nextShadowDisplay != null)
-            nextShadowDisplay.SetActive(true);
+        {
+            nextShadowDisplay.SetActive(false);
+        }
 
         yield return null;
 
-        nextCat.transform.position = spawnPosition;
+        transitionState = "Waiting For Entry Platform";
+
+        // Wait until the projected entry platform
+        // exists and the cat can attach to it.
+        while (!nextCat.AttachToTransitionPlatform(
+            entryPlatform,
+            spawnMarker))
+        {
+            yield return null;
+        }
+
+        if (nextShadowDisplay != null)
+        {
+            nextShadowDisplay.SetActive(true);
+        }
 
         if (!skipEntryWalk)
         {
+            transitionState = "Walking On Entry Platform";
+
             nextCat.enabled = true;
 
             nextCat.WalkToTransitionPoint(
-                entryPoint, walkingSpeed
+                entryPoint,
+                walkingSpeed,
+                entryPlatform
             );
 
             yield return new WaitUntil(
                 () => !nextCat.IsTransitioning
             );
         }
+
         nextCat.WaitForWindowAim();
         nextCat.enabled = !freezeNextCat;
 
         transitioning = false;
         completed = true;
 
-        Debug.Log(
-            "Cat window transition completed." +
-            "\nActual: " + nextCat.transform.position +
-            "\nExpected: " + entryPoint.position +
-            "\nDistance: " + Vector3.Distance(
-                nextCat.transform.position,
-                entryPoint.position
-            )
-        );
+        transitionState = "Completed";
+
+        Debug.Log("Cat window transition completed.");
     }
 }

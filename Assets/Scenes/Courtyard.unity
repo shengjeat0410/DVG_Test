@@ -1966,6 +1966,15 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PlayerMovement
   moveSpeed: 5
+  crouchKey: 306
+  crouchHeight: 1
+  crouchSpeed: 2.5
+  crouchTransitionSpeed: 5
+  playerCamera: {fileID: 0}
+  obstructionLayer:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  isCrouching: 0
 --- !u!143 &1731748389
 CharacterController:
   m_ObjectHideFlags: 0
@@ -2326,6 +2335,9 @@ MonoBehaviour:
   torchEquipPoint: {fileID: 1262350946}
   playerCamera: {fileID: 330585545}
   pickupRange: 3
+  shadowControlRange: 5
+  shadowFadeDistance: 1
+  swayAnimator: {fileID: 0}
   equippedRotation: {x: 0, y: 0, z: 0}
   spillLight: {fileID: 0}
   hasFlashlight: 0

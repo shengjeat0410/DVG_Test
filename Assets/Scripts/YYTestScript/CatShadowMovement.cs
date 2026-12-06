@@ -46,6 +46,8 @@ public class CatShadowMovement : MonoBehaviour
     public float maxStepDown = 0.1f;
     public float edgeMargin = 0.05f;
     public float surfaceOffset = 0.01f;
+    [Min(0f)]
+    public float overheadClearance = 0.3f;
 
     [Header("Jump Settings")]
     public float maxJumpDistance = 2f;
@@ -54,8 +56,13 @@ public class CatShadowMovement : MonoBehaviour
     public float jumpArcHeight = 0.8f;
     public float jumpDuration = 0.6f;
     public float landingMargin = 0.05f;
-    public float connectionTolerance = 0.001f;
-    public float jumpCooldown = 0.25f;
+
+    [Header("Platform Connection Settings")]
+    [Min(0f)]
+    public float walkConnectionTolerance = 0.02f;
+
+    [Min(0f)]
+    public float jumpConnectionTolerance = 0.15f; public float jumpCooldown = 0.25f;
 
     [Header("Jump Intention")]
     public float jumpAimRadius = 0.35f;
@@ -103,12 +110,13 @@ public class CatShadowMovement : MonoBehaviour
     private Vector3 transitionTarget;
     private float transitionSpeed;
     private bool waitingForWindowAim;
+    private ShadowProjection transitionPlatform;
 
+    public bool TransitionSucceeded { get; private set; }
     public void WaitForWindowAim()
     {
         waitingForWindowAim = true;
 
-        supportingShadow = null;
         isChasing = false;
 
         ResetFollowSpeed();
@@ -119,9 +127,20 @@ public class CatShadowMovement : MonoBehaviour
     public bool IsTransitioning => isTransitioning;
 
     public void WalkToTransitionPoint(
-        Transform target, float speed)
+    Transform target,
+    float speed,
+    ShadowProjection platform = null)
     {
+        TransitionSucceeded = false;
+
         if (target == null)
+            return;
+
+        transitionPlatform = platform != null
+            ? platform
+            : supportingShadow;
+
+        if (!IsValidPlatform(transitionPlatform))
             return;
 
         isTransitioning = true;
@@ -132,7 +151,7 @@ public class CatShadowMovement : MonoBehaviour
         isFalling = false;
         isChasing = false;
 
-        supportingShadow = null;
+        supportingShadow = transitionPlatform;
 
         ResetFollowSpeed();
         ResetTargetTracking();
@@ -141,40 +160,85 @@ public class CatShadowMovement : MonoBehaviour
 
     void UpdateTransitionMovement()
     {
-        Vector3 previousPosition = transform.position;
+        CurrentMoveSpeed = 0f;
 
-        Vector3 nextPosition = Vector3.MoveTowards(
-            previousPosition,
-            transitionTarget,
+        if (!IsValidPlatform(transitionPlatform))
+        {
+            currentState = "Waiting For Transition Shadow";
+            return;
+        }
+
+        Vector2 currentPosition = GetPlanePosition();
+
+        Vector3 localTarget =
+            shadowPlane.InverseTransformPoint(
+                transitionTarget
+            );
+
+        float margin = Mathf.Min(
+     edgeMargin,
+     transitionPlatform.ShadowWidth * 0.25f
+ );
+
+        float targetX = Mathf.Clamp(
+            localTarget.x,
+            transitionPlatform.MinX + margin,
+            transitionPlatform.MaxX - margin
+        );
+
+        float nextX = Mathf.MoveTowards(
+            currentPosition.x,
+            targetX,
             transitionSpeed * Time.deltaTime
         );
 
-        Vector3 direction = nextPosition - previousPosition;
-
-        float horizontalMovement = Vector3.Dot(
-            direction,
-            shadowPlane.right
+        nextX = Mathf.Clamp(
+            nextX,
+            transitionPlatform.MinX,
+            transitionPlatform.MaxX
         );
 
-        if (Mathf.Abs(horizontalMovement) > 0.00001f)
+        if (!transitionPlatform.TryGetSurfaceY(
+            nextX,
+            out float surfaceY))
         {
-            FacingDirection = Mathf.Sign(horizontalMovement);
+            currentState = "Waiting For Transition Surface";
+            return;
         }
 
-        transform.position = nextPosition;
+        Vector2 surfacePoint =
+            new Vector2(nextX, surfaceY);
 
-        CurrentMoveSpeed = direction.magnitude /
+        Vector2 nextPosition =
+            SurfaceToCatPosition(surfacePoint);
+
+        float movementX =
+            nextX - currentPosition.x;
+
+        if (Mathf.Abs(movementX) > 0.00001f)
+        {
+            FacingDirection = Mathf.Sign(movementX);
+        }
+
+        CurrentMoveSpeed =
+            Mathf.Abs(movementX) /
             Mathf.Max(Time.deltaTime, 0.0001f);
+
+        supportingShadow = transitionPlatform;
+
+        normalizedX =
+            supportingShadow.GetNormalizedX(nextX);
+
+        MoveCat(nextPosition);
+        SaveSafePosition();
 
         currentState = "Window Transition";
 
-        if (Vector3.Distance(
-            nextPosition, transitionTarget) < 0.001f)
+        if (Mathf.Abs(nextX - targetX) < 0.001f)
         {
             isTransitioning = false;
+            TransitionSucceeded = true;
             CurrentMoveSpeed = 0f;
-            lastSafePosition = GetPlanePosition();
-            lastSafeShadow = null;
         }
     }
 
@@ -303,6 +367,22 @@ public class CatShadowMovement : MonoBehaviour
 
         if (waitingForWindowAim)
         {
+            // Stay attached to the entry platform
+            // while waiting for the player.
+            if (IsValidPlatform(supportingShadow))
+            {
+                if (supportingShadow.TryGetSurfacePoint(
+                    normalizedX,
+                    out Vector2 waitingSurface))
+                {
+                    MoveCat(
+                        SurfaceToCatPosition(waitingSurface)
+                    );
+
+                    SaveSafePosition();
+                }
+            }
+
             if (!hasTarget)
             {
                 ResetFollowSpeed();
@@ -313,7 +393,6 @@ public class CatShadowMovement : MonoBehaviour
             }
 
             waitingForWindowAim = false;
-            supportingShadow = null;
         }
 
         if (hasTarget)
@@ -929,8 +1008,7 @@ public class CatShadowMovement : MonoBehaviour
                 continue;
 
             if (!supportingShadow.IsConnectedTo(
-                shadow,
-                connectionTolerance))
+             shadow, walkConnectionTolerance))
             {
                 continue;
             }
@@ -1062,10 +1140,10 @@ public class CatShadowMovement : MonoBehaviour
             if (shadow == supportingShadow)
                 continue;
 
-            // Platforms must connect before jumping.
+            // Allow jumping across small gaps.
             if (!supportingShadow.IsConnectedTo(
                 shadow,
-                connectionTolerance))
+                jumpConnectionTolerance))
             {
                 continue;
             }
@@ -1143,14 +1221,18 @@ public class CatShadowMovement : MonoBehaviour
                     continue;
                 }
 
-                if (Mathf.Abs(heightDifference) <
-                    minimumJumpHeightDifference)
-                {
-                    continue;
-                }
+                bool platformsTouch =
+                    supportingShadow.IsConnectedTo(shadow, 0.001f);
 
-                if (heightDifference <= maxStepUp &&
-                    heightDifference >= -maxStepDown)
+                bool similarHeight =
+                    Mathf.Abs(heightDifference) <
+                        minimumJumpHeightDifference ||
+                         (heightDifference <= maxStepUp &&
+                             heightDifference >= -maxStepDown);
+
+                // Prefer walking when platforms touch
+                // and have a similar surface height.
+                if (platformsTouch && similarHeight)
                 {
                     continue;
                 }
@@ -1240,8 +1322,8 @@ public class CatShadowMovement : MonoBehaviour
     // ==========================================
 
     bool IsSurfaceBlocked(
-        ShadowProjection targetShadow,
-        Vector2 surfacePoint)
+     ShadowProjection targetShadow,
+     Vector2 surfacePoint)
     {
         foreach (ShadowProjection other in
                  ShadowProjection.ActiveShadows)
@@ -1256,8 +1338,11 @@ public class CatShadowMovement : MonoBehaviour
                 surfacePoint.x,
                 out float otherY))
             {
-                if (otherY >
-                    surfacePoint.y + 0.05f)
+                float heightDifference =
+                    otherY - surfacePoint.y;
+
+                if (heightDifference > 0.05f &&
+                    heightDifference < overheadClearance)
                 {
                     return true;
                 }
@@ -2012,5 +2097,59 @@ public class CatShadowMovement : MonoBehaviour
             settings.shadowFadeDistance * 0.5f;
 
         return distance <= effectiveRange;
+    }
+
+    public bool AttachToTransitionPlatform(
+    ShadowProjection platform,
+    Transform marker)
+    {
+        if (!IsValidPlatform(platform) ||
+            marker == null)
+        {
+            return false;
+        }
+
+        Vector3 localMarker =
+            shadowPlane.InverseTransformPoint(
+                marker.position
+            );
+
+        float margin = Mathf.Min(
+            edgeMargin,
+            platform.ShadowWidth * 0.25f
+         );
+
+        float x = Mathf.Clamp(
+            localMarker.x,
+            platform.MinX + margin,
+            platform.MaxX - margin
+        );
+
+        if (!platform.TryGetSurfaceY(
+            x,
+            out float surfaceY))
+        {
+            return false;
+        }
+
+        supportingShadow = platform;
+
+        normalizedX = platform.GetNormalizedX(x);
+
+        initialPlatformAssigned = true;
+
+        isJumping = false;
+        isFalling = false;
+        isChasing = false;
+
+        MoveCat(
+            SurfaceToCatPosition(
+                new Vector2(x, surfaceY)
+            )
+        );
+
+        SaveSafePosition();
+
+        return true;
     }
 }
