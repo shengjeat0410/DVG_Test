@@ -8,12 +8,18 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/MainMenu.unity
     guid: 1e47b74fe5d7fe749b42c0cde16df14b
-  - enabled: 1
+  - enabled: 0
     path: Assets/Scenes/Courtyard.unity
     guid: 99c9720ab356a0642a771bea13969a05
-  - enabled: 1
+  - enabled: 0
     path: Assets/Scenes/LivingRoom.unity
     guid: 6d05cc4ea385545418cbff6356667945
+  - enabled: 1
+    path: Assets/Scenes/CompleteLevel.unity
+    guid: 21a8bc61236fa714daf8bbacd7cbcf43
+  - enabled: 1
+    path: Assets/Scenes/EndingCutscene.unity
+    guid: 0ed3435fcfad7444b8c1a1a3c359e4d8
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
   m_UseUCBPForAssetBundles: 0

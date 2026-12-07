@@ -550,7 +550,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 46e28328838c43444a2b3b0e1a26a4ab, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::MainMenuController
-  gameSceneName: SampleScene
+  gameSceneName: CompleteLevel
   continueButton: {fileID: 259586913}
   settingsPanel: {fileID: 528322359}
   volumeSlider: {fileID: 1974253361}
@@ -559,6 +559,7 @@ MonoBehaviour:
   sensitivitySlider: {fileID: 1499866849}
   bgmSource: {fileID: 843232622}
   sfxSource: {fileID: 827056915}
+  audioMixer: {fileID: 24100000, guid: 557c49f1eda82d1499ace2e7316bef00, type: 2}
   volumeExponent: 2
   transitionDelay: 0.25
 --- !u!4 &137519407
@@ -2411,7 +2412,7 @@ AudioSource:
   m_GameObject: {fileID: 827056914}
   m_Enabled: 1
   serializedVersion: 4
-  OutputAudioMixerGroup: {fileID: 0}
+  OutputAudioMixerGroup: {fileID: -3356665433362908684, guid: 557c49f1eda82d1499ace2e7316bef00, type: 2}
   m_audioClip: {fileID: 0}
   m_Resource: {fileID: 0}
   m_PlayOnAwake: 0
@@ -2540,7 +2541,7 @@ AudioSource:
   m_GameObject: {fileID: 843232621}
   m_Enabled: 1
   serializedVersion: 4
-  OutputAudioMixerGroup: {fileID: 0}
+  OutputAudioMixerGroup: {fileID: 4991122044830639216, guid: 557c49f1eda82d1499ace2e7316bef00, type: 2}
   m_audioClip: {fileID: 0}
   m_Resource: {fileID: 8300000, guid: 3592c2bae58ff7740b4e49ba6cafd661, type: 3}
   m_PlayOnAwake: 1
