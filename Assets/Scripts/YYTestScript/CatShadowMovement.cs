@@ -125,6 +125,7 @@ public class CatShadowMovement : MonoBehaviour
     }
 
     public bool IsTransitioning => isTransitioning;
+    public ShadowProjection SupportingShadow => supportingShadow;
 
     public void WalkToTransitionPoint(
     Transform target,
@@ -355,6 +356,12 @@ public class CatShadowMovement : MonoBehaviour
             ResetJumpIntention();
 
             FreezeCat();
+
+            if (isJumping || isFalling)
+            {
+                ResetToLastSafePosition();
+                return;
+            }
 
             currentState = "Outside Control Range";
             return;

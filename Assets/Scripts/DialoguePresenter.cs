@@ -1,0 +1,115 @@
+using System.Globalization;
+using UnityEngine;
+
+[DisallowMultipleComponent]
+public sealed class DialoguePresenter : MonoBehaviour
+{
+    [SerializeField] private Font dialogueFont;
+    [SerializeField] private Color textColor = Color.white;
+    [SerializeField] private Color glowColor = new Color(1f, 0.85f, 0.22f, 0.24f);
+    [SerializeField, Min(0f)] private float glowRadius = 2f;
+    [SerializeField, Min(1f)] private float charactersPerSecond = 32f;
+    [SerializeField, Min(0f)] private float holdSeconds = 5f;
+
+    private static readonly Vector2[] GlowDirections =
+    {
+        Vector2.up, Vector2.down, Vector2.left, Vector2.right,
+        new Vector2(0.707f, 0.707f), new Vector2(-0.707f, 0.707f),
+        new Vector2(0.707f, -0.707f), new Vector2(-0.707f, -0.707f)
+    };
+
+    private string line;
+    private int[] textElementStarts;
+    private float startedAt;
+    private int visibleElements;
+    private string visibleText;
+    private GUIStyle labelStyle;
+
+	private string queuedLine;
+
+	public void ShowSequence(string first, string second)
+	{
+		if (string.IsNullOrWhiteSpace(first))
+		{
+			Show(second);
+			return;
+		}
+
+		Show(first);
+		queuedLine = second;
+	}
+
+	private void Update()
+	{
+		if (line != null && Time.time - startedAt >= LineDuration)
+			Show(queuedLine);
+	}
+
+	private float LineDuration => textElementStarts.Length / Mathf.Max(1f, charactersPerSecond) + holdSeconds;
+
+	public void Show(string message)
+	{
+		queuedLine = null;
+		line = string.IsNullOrWhiteSpace(message) ? null : message;
+		if (line == null)
+            return;
+
+        textElementStarts = StringInfo.ParseCombiningCharacters(line);
+        startedAt = Time.time;
+        visibleElements = 0;
+        visibleText = string.Empty;
+    }
+
+    private void OnGUI()
+    {
+        if (line == null || Time.timeScale == 0f)
+            return;
+
+        float rate = Mathf.Max(1f, charactersPerSecond);
+        float elapsed = Time.time - startedAt;
+        if (elapsed >= LineDuration)
+            return;
+
+        int count = Mathf.Min(textElementStarts.Length, 1 + Mathf.FloorToInt(elapsed * rate));
+        if (count != visibleElements)
+        {
+            visibleElements = count;
+            visibleText = count == textElementStarts.Length ? line : line.Substring(0, textElementStarts[count]);
+        }
+
+        labelStyle ??= new GUIStyle(GUI.skin.label)
+        {
+            alignment = TextAnchor.MiddleCenter,
+            wordWrap = true,
+            richText = false,
+            padding = new RectOffset(16, 16, 4, 4)
+        };
+        labelStyle.font = dialogueFont;
+        labelStyle.fontSize = Mathf.Clamp(Screen.height / 33, 14, 34);
+        float width = Screen.width * 0.72f;
+        float height = Mathf.Max(Screen.height * 0.10f, labelStyle.fontSize * 2.6f);
+        Rect box = new Rect((Screen.width - width) * 0.5f, Screen.height - height - Screen.height * 0.07f, width, height);
+
+		if (glowRadius > 0f && glowColor.a > 0f)
+		{
+			float radius = glowRadius * Mathf.Max(1.5f, labelStyle.fontSize / 18f);
+			Color haloColor = glowColor;
+			// Increase saturation so the halo remains distinct from the white lettering.
+			haloColor.b *= 0.35f;
+			for (int ring = 3; ring >= 1; ring--)
+			{
+				haloColor.a = Mathf.Clamp01(glowColor.a * 3f / (ring * ring));
+				labelStyle.normal.textColor = haloColor;
+				foreach (Vector2 direction in GlowDirections)
+				{
+					Rect halo = box;
+					halo.position += direction * (radius * ring * 0.65f);
+					GUI.Label(halo, visibleText, labelStyle);
+				}
+			}
+		}
+
+		labelStyle.normal.textColor = textColor;
+        GUI.Label(box, visibleText, labelStyle);
+    }
+}

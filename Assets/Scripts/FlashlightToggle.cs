@@ -76,27 +76,20 @@ public class FlashlightToggle : MonoBehaviour
 
     void PickUpFlashlight()
     {
-        if (torchModel == null ||
-            torchEquipPoint == null ||
-            playerCamera == null)
-            return;
+        if (TryGetPickupHit(out _))
+            EquipFlashlight();
+    }
 
-        Ray ray = new Ray(
-            playerCamera.transform.position,
-            playerCamera.transform.forward
-        );
+    public bool TryGetPickupHit(out RaycastHit hit)
+    {
+        hit = default;
+        if (!isActiveAndEnabled || hasFlashlight || torchModel == null ||
+            torchEquipPoint == null || playerCamera == null)
+            return false;
 
-        if (Physics.Raycast(
-            ray,
-            out RaycastHit hit,
-            pickupRange))
-        {
-            if (hit.transform == torchModel.transform ||
-                hit.transform.IsChildOf(torchModel.transform))
-            {
-                EquipFlashlight();
-            }
-        }
+        Ray ray = new Ray(playerCamera.transform.position, playerCamera.transform.forward);
+        return Physics.Raycast(ray, out hit, pickupRange) &&
+            (hit.transform == torchModel.transform || hit.transform.IsChildOf(torchModel.transform));
     }
 
     void EquipFlashlight()
