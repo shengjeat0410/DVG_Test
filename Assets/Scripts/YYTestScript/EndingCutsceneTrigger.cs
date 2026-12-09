@@ -55,6 +55,10 @@ public class EndingCutsceneTrigger : MonoBehaviour
 
     void LateUpdate()
     {
+        if (!interactionPrompt.HasValue && gemHunt != null &&
+            gemHunt.TryGetPickupPrompt(out Vector3 gemPrompt) && OfferInteraction(gemPrompt))
+            gemHunt.CollectTarget();
+
         UpdateInteractionPromptView();
 
         if (triggered || cat == null || videoPlayer == null)
@@ -240,6 +244,7 @@ public class EndingCutsceneTrigger : MonoBehaviour
     [SerializeField] private string paperDisposalDialogue = "I should take this outside and throw it on the rubbish pile.";
 
     private bool paperPickedUp;
+    public bool HasPickedUpPaper => paperPickedUp;
     private bool paperHeld;
 
     private void UpdatePaperPickup()
@@ -337,6 +342,7 @@ public class EndingCutsceneTrigger : MonoBehaviour
 
     private Vector3? interactionPrompt;
     private FlashlightToggle flashlightPickup;
+    [SerializeField] private CourtyardGemHunt gemHunt;
     [Header("Floating E Positions")]
     [SerializeField] private RectTransform interactionPromptView;
     [SerializeField] private Vector3 torchlightPromptOffset = new Vector3(0f, 0.12f, 0f);

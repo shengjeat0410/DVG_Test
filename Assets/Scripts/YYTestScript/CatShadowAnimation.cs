@@ -133,7 +133,7 @@ public class CatShadowAnimation : MonoBehaviour
         }
     }
 
-    bool IsCatInLight()
+    public bool IsCatInLight()
     {
         if (flashlight == null || !flashlight.isActiveAndEnabled)
             return false;

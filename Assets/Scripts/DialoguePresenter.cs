@@ -60,6 +60,10 @@ public sealed class DialoguePresenter : MonoBehaviour
         visibleText = string.Empty;
     }
 
+    public float CharactersPerSecond => Mathf.Max(1f, charactersPerSecond);
+
+    public bool HasActiveLine => line != null && Time.time - startedAt < LineDuration;
+
     private void OnGUI()
     {
         if (line == null || Time.timeScale == 0f)
@@ -77,6 +81,14 @@ public sealed class DialoguePresenter : MonoBehaviour
             visibleText = count == textElementStarts.Length ? line : line.Substring(0, textElementStarts[count]);
         }
 
+        DrawStyledText(visibleText);
+    }
+
+    public void DrawStyledText(string text, bool aboveDialogue = false)
+    {
+        if (string.IsNullOrEmpty(text))
+            return;
+
         labelStyle ??= new GUIStyle(GUI.skin.label)
         {
             alignment = TextAnchor.MiddleCenter,
@@ -88,7 +100,8 @@ public sealed class DialoguePresenter : MonoBehaviour
         labelStyle.fontSize = Mathf.Clamp(Screen.height / 33, 14, 34);
         float width = Screen.width * 0.72f;
         float height = Mathf.Max(Screen.height * 0.10f, labelStyle.fontSize * 2.6f);
-        Rect box = new Rect((Screen.width - width) * 0.5f, Screen.height - height - Screen.height * 0.07f, width, height);
+        float bottom = Screen.height * 0.07f + (aboveDialogue ? height : 0f);
+        Rect box = new Rect((Screen.width - width) * 0.5f, Screen.height - height - bottom, width, height);
 
 		if (glowRadius > 0f && glowColor.a > 0f)
 		{
@@ -104,12 +117,12 @@ public sealed class DialoguePresenter : MonoBehaviour
 				{
 					Rect halo = box;
 					halo.position += direction * (radius * ring * 0.65f);
-					GUI.Label(halo, visibleText, labelStyle);
+					GUI.Label(halo, text, labelStyle);
 				}
 			}
 		}
 
 		labelStyle.normal.textColor = textColor;
-        GUI.Label(box, visibleText, labelStyle);
+        GUI.Label(box, text, labelStyle);
     }
 }
