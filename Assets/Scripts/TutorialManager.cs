@@ -4,22 +4,50 @@ using TMPro;
 
 public class TutorialManager : MonoBehaviour
 {
+    [Header("UI References")]
     public TMP_Text promptText;
-    public GameObject tickIcon;            // tick image next to the text, starts disabled
+    public TMP_Text subtitleText; // Boy's internal monologue
+    public GameObject tickIcon;
+    public GameObject tutorialCanvas;
+
+    [Header("Gameplay References")]
     public FlashlightToggle flashlight;
     public ObjectPickup objectPickup;
-    public float moveTimeNeeded = 1f;      // seconds of walking to complete step 1
+    public CatShadowMovement catShadow;
+    public CatShadowAnimation catAnimation;
+    public ShadowProjection thirdWindowShadow;
+
+    [Header("Settings")]
+    public float moveTimeNeeded = 1f;
     public float tickShowTime = 1f;
 
     int step = 0;
     float movedTime;
     bool changing;
+    bool catWasMoving;
+    bool jumpCompleted;
+    bool reachedThirdWindow;
+    bool catCallStarted;
+    bool wasWaitingForMeow;
 
     void Start() { ShowStep(0); }
 
     void Update()
     {
         if (changing) return;
+
+        Light flashlightLight = flashlight ? flashlight.GetComponent<Light>() : null;
+        bool lightOn = flashlightLight != null && flashlightLight.enabled;
+        float catSpeed = catShadow ? catShadow.CurrentMoveSpeed : 0f;
+        bool catJumping = catShadow ? catShadow.IsJumping : false;
+        bool catInLight = IsCatInLight();
+
+        // Check if cat reached third window
+        if (catShadow != null && thirdWindowShadow != null)
+        {
+            if (catShadow.SupportingShadow == thirdWindowShadow)
+                reachedThirdWindow = true;
+        }
 
         if (step == 0)
         {
@@ -31,17 +59,52 @@ public class TutorialManager : MonoBehaviour
         {
             StartCoroutine(Complete());
         }
-        else if (step == 2 && Input.GetKeyDown(KeyCode.L))
+        else if (step == 2)
         {
-            StartCoroutine(Complete());
+            if (lightOn && catSpeed > 0.2f)
+                StartCoroutine(Complete());
         }
-        else if (step == 3 && objectPickup.IsHolding) StartCoroutine(Complete());
-        else if (step == 4 && objectPickup.IsHolding &&
-        (Input.GetKeyDown(KeyCode.LeftArrow) || Input.GetKeyDown(KeyCode.RightArrow) ||
-        Input.GetKeyDown(KeyCode.UpArrow) || Input.GetKeyDown(KeyCode.DownArrow)))
+        else if (step == 3)
         {
-            StartCoroutine(Complete());
+            if (catJumping)
+                jumpCompleted = true;
+            if (jumpCompleted && catSpeed > 0.2f)
+                StartCoroutine(Complete());
         }
+        else if (step == 4)
+        {
+            // Only show this step after cat reaches third window
+            if (!reachedThirdWindow) return;
+
+            // Track cat call response using CatShadowAnimation's calling state
+            bool isCalling = catAnimation ? catAnimation.IsCallingCat : false;
+            bool waitingForMeow = catAnimation ? catAnimation.IsWaitingForMeow : false;
+
+            // Detect start of call (IsCallingCat becomes true)
+            if (!catCallStarted && isCalling)
+                catCallStarted = true;
+
+            // Complete when meow finishes (waitingForMeow: true -> false)
+            if (catCallStarted && !waitingForMeow && wasWaitingForMeow)
+            {
+                catCallStarted = false;
+                StartCoroutine(Complete());
+            }
+            wasWaitingForMeow = waitingForMeow;
+        }
+    }
+
+    bool IsCatInLight()
+    {
+        if (catShadow == null || flashlight == null) return false;
+        var light = flashlight.GetComponent<Light>();
+        if (light == null || !light.enabled) return false;
+
+        Vector3 catPos = catShadow.transform.position;
+        Vector3 dir = catPos - light.transform.position;
+        if (dir.magnitude > light.range) return false;
+        float angle = Vector3.Angle(light.transform.forward, dir);
+        return angle <= light.spotAngle * 0.5f;
     }
 
     IEnumerator Complete()
@@ -51,7 +114,23 @@ public class TutorialManager : MonoBehaviour
         yield return new WaitForSeconds(tickShowTime);
         tickIcon.SetActive(false);
         step++;
-        ShowStep(step);
+        movedTime = 0f;
+        catWasMoving = false;
+        jumpCompleted = false;
+        reachedThirdWindow = false;
+        catCallStarted = false;
+        wasWaitingForMeow = false;
+
+        if (step >= 5) // Tutorial complete after step 4
+        {
+            // Hide entire tutorial UI
+            if (tutorialCanvas != null) tutorialCanvas.SetActive(false);
+            gameObject.SetActive(false); // Disable TutorialManager
+        }
+        else
+        {
+            ShowStep(step);
+        }
         changing = false;
     }
 
@@ -59,12 +138,38 @@ public class TutorialManager : MonoBehaviour
     {
         switch (s)
         {
-            case 0: promptText.text = "Use WASD to move"; break;
-            case 1: promptText.text = "Press E to pick up the torch"; break;
-            case 2: promptText.text = "Press L to toggle the light"; break;
-            case 3: promptText.text = "Press E to pick up the item"; break;
-            case 4: promptText.text = "Hold the item and use the arrow keys to rotate it"; break;
-            default: promptText.text = ""; break;   // add more steps here
+            case 0:
+                promptText.text = "WASD to move";
+                SetSubtitle(""); // No subtitle for step 0
+                break;
+            case 1:
+                promptText.text = "Press E to pick up torch";
+                SetSubtitle("I should grab that torch...");
+                break;
+            case 2:
+                promptText.text = "Press L to light it, aim at cat";
+                SetSubtitle("I can light the way for the cat.");
+                break;
+            case 3:
+                promptText.text = "Move light to connect shadows";
+                SetSubtitle("Maybe I can bridge the shadows...");
+                break;
+            case 4:
+                promptText.text = "Cat lost? Press Space to call";
+                SetSubtitle("I should call it back.");
+                break;
+            default:
+                promptText.text = "";
+                SetSubtitle("");
+                break;
+        }
+    }
+
+    void SetSubtitle(string text)
+    {
+        if (subtitleText != null)
+        {
+            subtitleText.text = text;
         }
     }
 }

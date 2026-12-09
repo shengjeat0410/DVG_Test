@@ -66,6 +66,11 @@ public class ObjectPickup : MonoBehaviour
 
     void Drop()
     {
+        if (heldObject != null)
+        {
+            heldObject.useGravity = true;
+            heldObject.isKinematic = false;
+        }
         heldObject = null;
     }
 

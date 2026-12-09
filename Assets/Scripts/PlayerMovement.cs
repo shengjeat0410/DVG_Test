@@ -121,14 +121,15 @@ public class PlayerMovement : MonoBehaviour
 
     bool CanStandUp()
     {
-        if (controller.height >= standingHeight - 0.01f)
+        float currentHeight = controller.height;
+        if (currentHeight >= standingHeight - 0.01f)
             return true;
 
         float radius = controller.radius * 0.95f;
 
         Vector3 bottom = transform.TransformPoint(
             standingCenter
-            - Vector3.up * (standingHeight * 0.5f)
+            - Vector3.up * (currentHeight * 0.5f)
         );
 
         Vector3 lowerPoint =
@@ -136,7 +137,7 @@ public class PlayerMovement : MonoBehaviour
 
         Vector3 upperPoint =
             bottom + transform.up *
-            (standingHeight - radius);
+            (currentHeight - radius);
 
         Collider[] hits = Physics.OverlapCapsule(
             lowerPoint,

@@ -69,6 +69,8 @@ public class CatShadowAnimation : MonoBehaviour
 
     public bool IsSleeping => isSleeping;
     public bool IsWakingUp => isWakingUp;
+    public bool IsWaitingForMeow => waitingForMeow;
+    public bool IsCallingCat => currentCalls > 0 || waitingForMeow;
 
     public bool BlockMovement =>
         isSleeping || isWakingUp;
@@ -99,6 +101,7 @@ public class CatShadowAnimation : MonoBehaviour
     void Update()
     {
         catVisible = IsCatVisible();
+        bool catInLight = IsCatInLight();
 
         if (!Input.GetKeyDown(wakeUpKey))
             return;
@@ -106,14 +109,14 @@ public class CatShadowAnimation : MonoBehaviour
         if (waitingForMeow)
             return;
 
-        // Cat is not visible: call the cat.
-        if (!catVisible)
+        // Cat not in light: call the cat (even if visible on screen).
+        if (!catInLight)
         {
             CallCat();
             return;
         }
 
-        // Cat is visible and sleeping: wake it up.
+        // Cat in light and sleeping: wake it up.
         if (isSleeping)
         {
             if (boyWhisperAudio != null)
@@ -128,6 +131,21 @@ public class CatShadowAnimation : MonoBehaviour
                 WakeUp();
             }
         }
+    }
+
+    bool IsCatInLight()
+    {
+        if (flashlight == null || !flashlight.isActiveAndEnabled)
+            return false;
+
+        Vector3 catPosition = transform.position;
+        Vector3 direction = catPosition - flashlight.transform.position;
+
+        if (direction.magnitude > flashlight.range)
+            return false;
+
+        float angle = Vector3.Angle(flashlight.transform.forward, direction);
+        return angle <= flashlight.spotAngle * 0.5f;
     }
 
     bool IsCatVisible()

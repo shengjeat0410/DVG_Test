@@ -19,6 +19,7 @@ public class FlashlightToggle : MonoBehaviour
     public float shadowFadeDistance = 1f;
     public bool HasFlashlight => hasFlashlight;
     public Animator swayAnimator;
+    public PlayerMovement playerMovement;
 
     [Header("装备后的模型角度")]
     public Vector3 equippedRotation = Vector3.zero;
@@ -57,9 +58,11 @@ public class FlashlightToggle : MonoBehaviour
             SetFlashlightState(!flashlight.enabled);
         }
 
-        if (swayAnimator != null)
-            swayAnimator.SetBool("walking",
-                Input.GetAxisRaw("Horizontal") != 0 || Input.GetAxisRaw("Vertical") != 0);
+        if (swayAnimator != null && playerMovement != null)
+        {
+            bool walking = playerMovement.GetComponent<CharacterController>().velocity.magnitude > 0.1f;
+            swayAnimator.SetBool("walking", walking);
+        }
     }
 
     void SetFlashlightState(bool isOn)
@@ -88,8 +91,12 @@ public class FlashlightToggle : MonoBehaviour
             return false;
 
         Ray ray = new Ray(playerCamera.transform.position, playerCamera.transform.forward);
-        return Physics.Raycast(ray, out hit, pickupRange) &&
-            (hit.transform == torchModel.transform || hit.transform.IsChildOf(torchModel.transform));
+        if (Physics.Raycast(ray, out hit, pickupRange))
+        {
+            return hit.collider.CompareTag("Pickupable") &&
+                   (hit.transform == torchModel.transform || hit.transform.IsChildOf(torchModel.transform));
+        }
+        return false;
     }
 
     void EquipFlashlight()
