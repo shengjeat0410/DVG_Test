@@ -550,7 +550,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 46e28328838c43444a2b3b0e1a26a4ab, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::MainMenuController
-  gameSceneName: LivingRoom
+  gameSceneName: CompleteLevel
   continueButton: {fileID: 259586913}
   settingsPanel: {fileID: 528322359}
   volumeSlider: {fileID: 1974253361}

@@ -1,4 +1,5 @@
 
+using System.Collections;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using TMPro;
@@ -15,6 +16,8 @@ public class ResultSystem : MonoBehaviour
     public TMP_Text gradeText;
     public TMP_Text descriptionText;
     public TMP_Text remainingTimeText;
+    [SerializeField] private TMP_Text gemCountText;
+    [SerializeField] private CourtyardGemHunt gemHunt;
 
     [Header("Continue UI")]
     public GameObject continueText;
@@ -47,6 +50,8 @@ public class ResultSystem : MonoBehaviour
 
     private float resultElapsedTime;
     private bool isLoadingScene;
+    private bool fading;
+    private float fadeOpacity;
 
     public bool GameEnded => gameEnded;
 
@@ -98,6 +103,56 @@ public class ResultSystem : MonoBehaviour
     // LEVEL COMPLETE
     // ============================
 
+    public void CompleteLevelWithFade()
+    {
+        if (!gameEnded && !fading)
+            StartCoroutine(FadeToResult());
+    }
+
+    private IEnumerator FadeToResult()
+    {
+        if (timerSystem != null && timerSystem.RemainingTime <= 0f)
+        {
+            FailLevel();
+            yield break;
+        }
+
+        fading = true;
+        if (timerSystem != null)
+            timerSystem.StopTimer();
+        Time.timeScale = 0f;
+
+        yield return FadeBlack(0f, 1f, 0.65f);
+        CompleteLevel();
+        yield return FadeBlack(1f, 0f, 0.65f);
+        fading = false;
+    }
+
+    private IEnumerator FadeBlack(float start, float end, float duration)
+    {
+        fadeOpacity = start;
+        for (float elapsed = 0f; elapsed < duration; elapsed += Time.unscaledDeltaTime)
+        {
+            fadeOpacity = Mathf.Lerp(start, end, Mathf.SmoothStep(0f, 1f, elapsed / duration));
+            yield return null;
+        }
+        fadeOpacity = end;
+    }
+
+    private void OnGUI()
+    {
+        if (fadeOpacity <= 0f || Event.current.type != EventType.Repaint)
+            return;
+
+        Color previous = GUI.color;
+        int previousDepth = GUI.depth;
+        GUI.depth = -1000;
+        GUI.color = new Color(0f, 0f, 0f, fadeOpacity);
+        GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
+        GUI.color = previous;
+        GUI.depth = previousDepth;
+    }
+
     public void CompleteLevel()
     {
         if (gameEnded)
@@ -112,12 +167,16 @@ public class ResultSystem : MonoBehaviour
 
         levelSucceeded = true;
 
-        if (specialItemCollected)
+        bool earnedTopGrade = gemHunt != null
+            ? gemHunt.TotalCount > 0 && gemHunt.CollectedCount >= gemHunt.TotalCount
+            : specialItemCollected;
+
+        if (earnedTopGrade)
         {
             ShowResult(
                 "LEVEL COMPLETE",
                 "A+",
-                "Special Item Collected!",
+                "Just in time, with every gem!",
                 aPlusColor
             );
         }
@@ -125,8 +184,8 @@ public class ResultSystem : MonoBehaviour
         {
             ShowResult(
                 "LEVEL COMPLETE",
-                "PASS",
-                "Successfully Completed!",
+                "A",
+                "Just in time! A few gems are still out there.",
                 passColor
             );
         }
@@ -145,8 +204,8 @@ public class ResultSystem : MonoBehaviour
 
         ShowResult(
             "TIME'S UP",
-            "FAILED",
-            "Better Luck Next Time!",
+            "F",
+            "Uh-oh... Mom's home!",
             failedColor
         );
     }
@@ -189,6 +248,9 @@ public class ResultSystem : MonoBehaviour
         {
             gradeText.text = grade;
             gradeText.color = resultColor;
+            var particles = gradeText.GetComponentInChildren<GradeParticles>(true);
+            if (particles != null)
+                particles.gameObject.SetActive(levelSucceeded);
         }
 
         if (descriptionText != null)
@@ -200,7 +262,14 @@ public class ResultSystem : MonoBehaviour
         if (remainingTimeText != null)
         {
             remainingTimeText.text =
-                $"Time Remaining: {minutes:00}:{seconds:00}";
+                $"Time left  {minutes:00}:{seconds:00}";
+        }
+
+        if (gemCountText != null)
+        {
+            gemCountText.gameObject.SetActive(gemHunt != null);
+            if (gemHunt != null)
+                gemCountText.text = $"Gems collected  {gemHunt.CollectedCount} / {gemHunt.TotalCount}";
         }
 
         // Hide gameplay timer.

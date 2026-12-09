@@ -22,6 +22,7 @@ public class EndingCutsceneTrigger : MonoBehaviour
     private Renderer floatingKeyRenderer;
     private BoxCollider2D catCollider;
     private bool[] previousStates;
+    private bool playingEnding;
 
     void Start()
     {
@@ -40,6 +41,7 @@ public class EndingCutsceneTrigger : MonoBehaviour
             videoPlayer.playOnAwake = false;
             videoPlayer.isLooping = false;
             videoPlayer.loopPointReached += OnVideoFinished;
+            videoPlayer.errorReceived += OnVideoError;
             videoPlayer.Prepare();
         }
     }
@@ -47,14 +49,25 @@ public class EndingCutsceneTrigger : MonoBehaviour
     void Update()
     {
         interactionPrompt = null;
+        if (playingEnding || Time.timeScale == 0f) return;
         UpdateEndingInteraction();
         UpdatePaperPickup();
         UpdatePaperDisposal();
+        if (paperDiscarded && returnHomeResult != null && PlayerInsideLivingRoom())
+        {
+            paperDiscarded = false;
+            returnHomeResult.CompleteLevelWithFade();
+        }
 
     }
 
     void LateUpdate()
     {
+        if (playingEnding || Time.timeScale == 0f)
+        {
+            UpdateInteractionPromptView();
+            return;
+        }
         if (!interactionPrompt.HasValue && gemHunt != null &&
             gemHunt.TryGetPickupPrompt(out Vector3 gemPrompt) && OfferInteraction(gemPrompt))
             gemHunt.CollectTarget();
@@ -118,6 +131,7 @@ public class EndingCutsceneTrigger : MonoBehaviour
     void PlayEnding()
     {
         triggered = true;
+        playingEnding = true;
 
         previousStates = new bool[disableDuringVideo.Length];
 
@@ -133,8 +147,16 @@ public class EndingCutsceneTrigger : MonoBehaviour
         videoPlayer.Play();
     }
 
+    private void OnVideoError(VideoPlayer source, string message)
+    {
+        if (playingEnding)
+            OnVideoFinished(source);
+    }
+
     void OnVideoFinished(VideoPlayer source)
     {
+        if (!playingEnding) return;
+        playingEnding = false;
         source.Stop();
 
         for (int i = 0; i < disableDuringVideo.Length; i++)
@@ -246,6 +268,11 @@ public class EndingCutsceneTrigger : MonoBehaviour
     private bool paperPickedUp;
     public bool HasPickedUpPaper => paperPickedUp;
     private bool paperHeld;
+    private bool paperDiscarded;
+    [SerializeField] private ResultSystem returnHomeResult;
+    [SerializeField] private Bounds livingRoomArrival = new Bounds(
+        new Vector3(-0.528f, 1f, -14.149f), new Vector3(3f, 3f, 2.4f));
+    [SerializeField] private string returnHomeDialogue = "Let’s go home and wait for Mom.";
 
     private void UpdatePaperPickup()
     {
@@ -338,6 +365,9 @@ public class EndingCutsceneTrigger : MonoBehaviour
         }
 
         testPaper.gameObject.SetActive(false);
+        paperDiscarded = true;
+        if (dialoguePresenter != null)
+            dialoguePresenter.Show(returnHomeDialogue);
     }
 
     private Vector3? interactionPrompt;
@@ -393,8 +423,33 @@ public class EndingCutsceneTrigger : MonoBehaviour
     void OnDestroy()
     {
         if (videoPlayer != null)
+        {
             videoPlayer.loopPointReached -= OnVideoFinished;
+            videoPlayer.errorReceived -= OnVideoError;
+        }
     }
+
+    private bool PlayerInsideLivingRoom()
+    {
+        if (player == null)
+            return false;
+
+        // Player's transform is at their feet. Use the controller's body center.
+        var controller = player.GetComponent<CharacterController>();
+        Vector3 bodyCenter = controller != null
+            ? player.TransformPoint(controller.center)
+            : player.position + Vector3.up;
+        return livingRoomArrival.Contains(bodyCenter);
+    }
+
+    private void OnDrawGizmosSelected()
+    {
+        Color previous = Gizmos.color;
+        Gizmos.color = Color.cyan;
+        Gizmos.DrawWireCube(livingRoomArrival.center, livingRoomArrival.size);
+        Gizmos.color = previous;
+    }
+
 }
 
 

@@ -103,7 +103,7 @@ public class CatShadowAnimation : MonoBehaviour
         catVisible = IsCatVisible();
         bool catInLight = IsCatInLight();
 
-        if (!Input.GetKeyDown(wakeUpKey))
+        if (Time.timeScale == 0f || !Input.GetKeyDown(wakeUpKey))
             return;
 
         if (waitingForMeow)

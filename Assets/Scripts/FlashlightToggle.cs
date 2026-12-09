@@ -31,6 +31,8 @@ public class FlashlightToggle : MonoBehaviour
     [SerializeField] private bool hasFlashlight = false;
 
     private Light flashlight;
+    private Vector3 lensPosition;
+    [SerializeField] private Vector3 lensOffset;
 
     void Start()
     {
@@ -63,6 +65,42 @@ public class FlashlightToggle : MonoBehaviour
             bool walking = playerMovement.GetComponent<CharacterController>().velocity.magnitude > 0.1f;
             swayAnimator.SetBool("walking", walking);
         }
+    }
+
+    private void LateUpdate()
+    {
+        if (hasFlashlight && torchModel != null && !torchModel.transform.IsChildOf(transform))
+            transform.position = torchModel.transform.TransformPoint(lensPosition + lensOffset);
+    }
+
+    private Vector3 FindLensPosition()
+    {
+        Transform model = torchModel.transform;
+        Bounds bounds = default;
+        bool foundMesh = false;
+        foreach (MeshFilter mesh in torchModel.GetComponentsInChildren<MeshFilter>())
+        {
+            if (mesh.sharedMesh == null) continue;
+
+            Bounds local = mesh.sharedMesh.bounds;
+            for (int corner = 0; corner < 8; corner++)
+            {
+                Vector3 point = local.min + Vector3.Scale(local.size, new Vector3(
+                    corner & 1, (corner >> 1) & 1, (corner >> 2) & 1));
+                point = model.InverseTransformPoint(mesh.transform.TransformPoint(point));
+                if (!foundMesh)
+                {
+                    bounds = new Bounds(point, Vector3.zero);
+                    foundMesh = true;
+                }
+                else
+                {
+                    bounds.Encapsulate(point);
+                }
+            }
+        }
+
+        return new Vector3(bounds.center.x, bounds.center.y, bounds.max.z + 0.005f);
     }
 
     void SetFlashlightState(bool isOn)
@@ -125,6 +163,7 @@ public class FlashlightToggle : MonoBehaviour
             rend.shadowCastingMode = ShadowCastingMode.Off;
         }
 
+        lensPosition = FindLensPosition();
         Debug.Log("Flashlight equipped!");
     }
 }

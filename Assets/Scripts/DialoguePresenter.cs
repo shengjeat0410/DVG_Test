@@ -103,24 +103,22 @@ public sealed class DialoguePresenter : MonoBehaviour
         float bottom = Screen.height * 0.07f + (aboveDialogue ? height : 0f);
         Rect box = new Rect((Screen.width - width) * 0.5f, Screen.height - height - bottom, width, height);
 
-		if (glowRadius > 0f && glowColor.a > 0f)
-		{
-			float radius = glowRadius * Mathf.Max(1.5f, labelStyle.fontSize / 18f);
-			Color haloColor = glowColor;
-			// Increase saturation so the halo remains distinct from the white lettering.
-			haloColor.b *= 0.35f;
-			for (int ring = 3; ring >= 1; ring--)
-			{
-				haloColor.a = Mathf.Clamp01(glowColor.a * 3f / (ring * ring));
-				labelStyle.normal.textColor = haloColor;
-				foreach (Vector2 direction in GlowDirections)
-				{
-					Rect halo = box;
-					halo.position += direction * (radius * ring * 0.65f);
-					GUI.Label(halo, text, labelStyle);
-				}
-			}
-		}
+        if (glowRadius > 0f && glowColor.a > 0f)
+        {
+            float radius = glowRadius * Mathf.Max(0.8f, labelStyle.fontSize / 24f);
+            for (int ring = 2; ring >= 1; ring--)
+            {
+                Color halo = glowColor;
+                halo.a *= ring == 1 ? 0.75f : 0.35f;
+                labelStyle.normal.textColor = halo;
+                foreach (Vector2 direction in GlowDirections)
+                {
+                    Rect offset = box;
+                    offset.position += direction * (radius * ring * 0.6f);
+                    GUI.Label(offset, text, labelStyle);
+                }
+            }
+        }
 
 		labelStyle.normal.textColor = textColor;
         GUI.Label(box, text, labelStyle);

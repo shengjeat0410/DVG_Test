@@ -26,7 +26,7 @@ public class TutorialManager : MonoBehaviour
     [SerializeField, Min(1f)] private float catHintSeconds = 5f;
     [SerializeField, Min(0f)] private float subtitleSeconds = 5f;
     [SerializeField, Min(0.1f)] private float torchDiscoveryRange = 2f;
-    [SerializeField, Min(1f)] private float rowSpacing = 54f;
+    [SerializeField, Min(1f)] private float rowSpacing = 36f;
     [SerializeField, Min(0.05f)] private float fadeSeconds = 0.35f;
 
     private enum Objective { Move, FindLight, Torch, Aim, Jump, Search, Wake, Crouch }

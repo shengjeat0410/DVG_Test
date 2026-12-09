@@ -74,27 +74,34 @@ public class ShadowProjection : MonoBehaviour
             shadowCollider.enabled = false;
     }
 
-    void Awake()
+    private bool EnsureShadowResources()
     {
-        shadowMesh = new Mesh();
-        shadowMesh.name = "Dynamic Shadow";
-        shadowMesh.MarkDynamic();
+        if (shadowRenderer == null)
+            shadowRenderer = GetComponent<MeshRenderer>();
+        if (shadowCollider == null)
+            shadowCollider = GetComponent<PolygonCollider2D>();
+        if (shadowRenderer == null || shadowCollider == null)
+            return false;
 
-        GetComponent<MeshFilter>().mesh = shadowMesh;
+        propertyBlock ??= new MaterialPropertyBlock();
+        if (shadowMesh == null)
+        {
+            var meshFilter = GetComponent<MeshFilter>();
+            if (meshFilter == null)
+                return false;
 
-        shadowRenderer =
-            GetComponent<MeshRenderer>();
+            shadowMesh = new Mesh { name = "Dynamic Shadow" };
+            shadowMesh.MarkDynamic();
+            meshFilter.sharedMesh = shadowMesh;
+        }
 
-        shadowCollider =
-            GetComponent<PolygonCollider2D>();
-
-        propertyBlock =
-            new MaterialPropertyBlock();
+        return true;
     }
-
 
     void LateUpdate()
     {
+        if (!EnsureShadowResources()) return;
+
         if (flashlight == null ||
             !flashlight.isActiveAndEnabled)
         {

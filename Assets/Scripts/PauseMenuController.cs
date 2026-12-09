@@ -7,6 +7,8 @@ public class PauseMenuController : MonoBehaviour
     [Header("Pause UI")]
     public GameObject pausePanel;
     public GameObject settingsPanel;
+    [SerializeField] private GameObject[] gameplayHud;
+    private bool[] previousHudStates;
 
     [Header("Pause Key")]
     public KeyCode pauseKey = KeyCode.Alpha1;
@@ -65,7 +67,7 @@ public class PauseMenuController : MonoBehaviour
 
     public void PauseGame()
     {
-        if (IsPaused || isTransitioning)
+        if (IsPaused || isTransitioning || Time.timeScale == 0f)
             return;
 
         IsPaused = true;
@@ -85,6 +87,17 @@ public class PauseMenuController : MonoBehaviour
                     gameplayScripts[i].enabled;
 
                 gameplayScripts[i].enabled = false;
+            }
+        }
+
+        if (gameplayHud != null)
+        {
+            previousHudStates = new bool[gameplayHud.Length];
+            for (int i = 0; i < gameplayHud.Length; i++)
+            {
+                if (gameplayHud[i] == null) continue;
+                previousHudStates[i] = gameplayHud[i].activeSelf;
+                gameplayHud[i].SetActive(false);
             }
         }
 
@@ -108,6 +121,14 @@ public class PauseMenuController : MonoBehaviour
 
         pausePanel.SetActive(false);
         settingsPanel.SetActive(false);
+
+        if (previousHudStates != null)
+        {
+            for (int i = 0; i < gameplayHud.Length; i++)
+                if (gameplayHud[i] != null)
+                    gameplayHud[i].SetActive(previousHudStates[i]);
+            previousHudStates = null;
+        }
 
         Time.timeScale = previousTimeScale;
 
