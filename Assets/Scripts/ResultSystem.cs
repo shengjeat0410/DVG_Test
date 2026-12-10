@@ -1,4 +1,3 @@
-
 using System.Collections;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -18,6 +17,9 @@ public class ResultSystem : MonoBehaviour
     public TMP_Text remainingTimeText;
     [SerializeField] private TMP_Text gemCountText;
     [SerializeField] private CourtyardGemHunt gemHunt;
+
+    [Header("Personal Best UI")]
+    public GameObject newPersonalBestText;
 
     [Header("Continue UI")]
     public GameObject continueText;
@@ -65,6 +67,10 @@ public class ResultSystem : MonoBehaviour
 
         if (resultPanel != null)
             resultPanel.SetActive(false);
+
+        // Hide Personal Best notification by default.
+        if (newPersonalBestText != null)
+            newPersonalBestText.SetActive(false);
     }
 
     void Update()
@@ -111,44 +117,81 @@ public class ResultSystem : MonoBehaviour
 
     private IEnumerator FadeToResult()
     {
-        if (timerSystem != null && timerSystem.RemainingTime <= 0f)
+        if (timerSystem != null &&
+            timerSystem.RemainingTime <= 0f)
         {
             FailLevel();
             yield break;
         }
 
         fading = true;
+
         if (timerSystem != null)
             timerSystem.StopTimer();
+
         Time.timeScale = 0f;
 
         yield return FadeBlack(0f, 1f, 0.65f);
+
         CompleteLevel();
+
         yield return FadeBlack(1f, 0f, 0.65f);
+
         fading = false;
     }
 
-    private IEnumerator FadeBlack(float start, float end, float duration)
+    private IEnumerator FadeBlack(
+        float start,
+        float end,
+        float duration)
     {
         fadeOpacity = start;
-        for (float elapsed = 0f; elapsed < duration; elapsed += Time.unscaledDeltaTime)
+
+        for (float elapsed = 0f;
+             elapsed < duration;
+             elapsed += Time.unscaledDeltaTime)
         {
-            fadeOpacity = Mathf.Lerp(start, end, Mathf.SmoothStep(0f, 1f, elapsed / duration));
+            fadeOpacity = Mathf.Lerp(
+                start,
+                end,
+                Mathf.SmoothStep(
+                    0f,
+                    1f,
+                    elapsed / duration
+                )
+            );
+
             yield return null;
         }
+
         fadeOpacity = end;
     }
 
     private void OnGUI()
     {
-        if (fadeOpacity <= 0f || Event.current.type != EventType.Repaint)
+        if (fadeOpacity <= 0f ||
+            Event.current.type != EventType.Repaint)
             return;
 
         Color previous = GUI.color;
         int previousDepth = GUI.depth;
+
         GUI.depth = -1000;
-        GUI.color = new Color(0f, 0f, 0f, fadeOpacity);
-        GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), Texture2D.whiteTexture);
+
+        GUI.color = new Color(
+            0f, 0f, 0f, fadeOpacity
+        );
+
+        GUI.DrawTexture(
+            new Rect(
+                0f,
+                0f,
+                Screen.width,
+                Screen.height
+            ),
+            Texture2D.whiteTexture
+        );
+
         GUI.color = previous;
         GUI.depth = previousDepth;
     }
@@ -168,7 +211,8 @@ public class ResultSystem : MonoBehaviour
         levelSucceeded = true;
 
         bool earnedTopGrade = gemHunt != null
-            ? gemHunt.TotalCount > 0 && gemHunt.CollectedCount >= gemHunt.TotalCount
+            ? gemHunt.TotalCount > 0 &&
+              gemHunt.CollectedCount >= gemHunt.TotalCount
             : specialItemCollected;
 
         if (earnedTopGrade)
@@ -239,7 +283,41 @@ public class ResultSystem : MonoBehaviour
         int minutes = totalSeconds / 60;
         int seconds = totalSeconds % 60;
 
-        // Update result UI.
+        // ============================
+        // SAVE PERSONAL BEST
+        // ============================
+
+        bool newRecord = false;
+
+        if (levelSucceeded)
+        {
+            int collectedGems = gemHunt != null
+                ? gemHunt.CollectedCount
+                : -1;
+
+            int recordTime = timerSystem != null
+                ? totalSeconds
+                : -1;
+
+            newRecord = PersonalBestManager.SaveResult(
+                grade,
+                collectedGems,
+                recordTime
+            );
+        }
+
+        // ============================
+        // PERSONAL BEST NOTIFICATION
+        // ============================
+
+        if (newPersonalBestText != null)
+        {
+            newPersonalBestText.SetActive(newRecord);
+        }
+
+        // ============================
+        // UPDATE RESULT UI
+        // ============================
 
         if (titleText != null)
             titleText.text = title;
@@ -248,9 +326,17 @@ public class ResultSystem : MonoBehaviour
         {
             gradeText.text = grade;
             gradeText.color = resultColor;
-            var particles = gradeText.GetComponentInChildren<GradeParticles>(true);
+
+            var particles =
+                gradeText.GetComponentInChildren
+                <GradeParticles>(true);
+
             if (particles != null)
-                particles.gameObject.SetActive(levelSucceeded);
+            {
+                particles.gameObject.SetActive(
+                    levelSucceeded
+                );
+            }
         }
 
         if (descriptionText != null)
@@ -267,9 +353,15 @@ public class ResultSystem : MonoBehaviour
 
         if (gemCountText != null)
         {
-            gemCountText.gameObject.SetActive(gemHunt != null);
+            gemCountText.gameObject.SetActive(
+                gemHunt != null
+            );
+
             if (gemHunt != null)
-                gemCountText.text = $"Gems collected  {gemHunt.CollectedCount} / {gemHunt.TotalCount}";
+            {
+                gemCountText.text =
+                    $"Gems collected  {gemHunt.CollectedCount} / {gemHunt.TotalCount}";
+            }
         }
 
         // Hide gameplay timer.
