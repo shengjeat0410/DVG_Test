@@ -48,6 +48,7 @@ public sealed class CourtyardGemHunt : MonoBehaviour
     public int CollectedCount => collected;
     public int TotalCount => gemCount;
     [SerializeField] private TMP_Text gemCounterText;
+    public TMP_Text GemCounterText => gemCounterText;
 
     private void Start()
     {

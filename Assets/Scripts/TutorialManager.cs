@@ -62,8 +62,38 @@ public class TutorialManager : MonoBehaviour
     private string visibleLine;
     private int visibleLetters;
 
+    private const string TutorialSeenKey = "TutorialSeen";
+
+    public static void MarkTutorialSeen()
+    {
+        if (PlayerPrefs.GetInt(TutorialSeenKey, 0) != 0)
+            return;
+
+        PlayerPrefs.SetInt(TutorialSeenKey, 1);
+        PlayerPrefs.Save();
+    }
+
+    public static void ResetTutorial()
+    {
+        PlayerPrefs.DeleteKey(TutorialSeenKey);
+    }
+
     private void Start()
     {
+        if (PlayerPrefs.GetInt(TutorialSeenKey, 0) != 0)
+        {
+            if (promptText != null)
+                promptText.gameObject.SetActive(false);
+            if (tickIcon != null)
+                tickIcon.SetActive(false);
+            if (subtitleText != null)
+                subtitleText.text = string.Empty;
+
+            enabled = false;
+            return;
+        }
+
+        MarkTutorialSeen();
         if (dialogue == null)
             dialogue = FindFirstObjectByType<DialoguePresenter>();
         if (subtitleText != null)

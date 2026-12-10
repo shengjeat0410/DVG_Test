@@ -64,6 +64,14 @@ public class PersonalBestManager : MonoBehaviour
         }
     }
 
+    public static void ClearRecords()
+    {
+        PlayerPrefs.DeleteKey("PersonalBestRank");
+        PlayerPrefs.DeleteKey("PersonalBestGems");
+        PlayerPrefs.DeleteKey("PersonalBestTime");
+        PlayerPrefs.Save();
+    }
+
     // Save successful game results.
     public static bool SaveResult(
         string grade,

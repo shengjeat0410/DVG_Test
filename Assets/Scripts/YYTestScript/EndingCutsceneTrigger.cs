@@ -23,6 +23,12 @@ public class EndingCutsceneTrigger : MonoBehaviour
     private BoxCollider2D catCollider;
     private bool[] previousStates;
     private bool playingEnding;
+    private TimerSystem timer;
+    private bool timerWasEnabled;
+    private bool timerTextWasEnabled;
+    private bool gemTextWasEnabled;
+    [SerializeField] private GameObject[] hudDuringGameplay = System.Array.Empty<GameObject>();
+    private bool[] hudWasActive;
 
     void Start()
     {
@@ -144,7 +150,37 @@ public class EndingCutsceneTrigger : MonoBehaviour
             }
         }
 
+        timer = FindFirstObjectByType<TimerSystem>();
+        if (timer != null)
+        {
+            timerWasEnabled = timer.enabled;
+            timer.enabled = false;
+            timerTextWasEnabled = HideCounter(timer.timerText);
+        }
+
+        gemTextWasEnabled = HideCounter(gemHunt != null ? gemHunt.GemCounterText : null);
+        hudWasActive = new bool[hudDuringGameplay.Length];
+        for (int i = 0; i < hudDuringGameplay.Length; i++)
+        {
+            var item = hudDuringGameplay[i];
+            if (item == null)
+                continue;
+
+            hudWasActive[i] = item.activeSelf;
+            item.SetActive(false);
+        }
+
         videoPlayer.Play();
+    }
+
+    private static bool HideCounter(TMPro.TMP_Text counter)
+    {
+        if (counter == null)
+            return false;
+
+        bool wasEnabled = counter.enabled;
+        counter.enabled = false;
+        return wasEnabled;
     }
 
     private void OnVideoError(VideoPlayer source, string message)
@@ -167,11 +203,27 @@ public class EndingCutsceneTrigger : MonoBehaviour
             }
         }
 
+        if (timer != null)
+        {
+            timer.enabled = timerWasEnabled;
+            if (timer.timerText != null)
+                timer.timerText.enabled = timerTextWasEnabled;
+        }
+
+        if (gemHunt != null && gemHunt.GemCounterText != null)
+            gemHunt.GemCounterText.enabled = gemTextWasEnabled;
+
         if (cat != null)
             cat.gameObject.SetActive(false);
 
         if (floatingKey != null)
             floatingKey.SetActive(false);
+
+        for (int i = 0; i < hudDuringGameplay.Length; i++)
+        {
+            if (hudDuringGameplay[i] != null)
+                hudDuringGameplay[i].SetActive(hudWasActive[i]);
+        }
 
         cutsceneFinished = true;
         if (endingKey != null)

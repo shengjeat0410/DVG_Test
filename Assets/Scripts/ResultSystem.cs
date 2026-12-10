@@ -27,6 +27,21 @@ public class ResultSystem : MonoBehaviour
     public GameObject mainMenuButton;
     public float continueDelay = 1.5f;
 
+    [Header("Grade Sounds")]
+    [SerializeField] private UnityEngine.Audio.AudioMixerGroup gradeSfxMixer;
+    [SerializeField] private AudioClip aPlusSound;
+    [SerializeField] private AudioClip passSound;
+    [SerializeField] private AudioClip failedSound;
+
+    [Header("Grade Music")]
+    [SerializeField] private AudioSource gameplayBgm;
+    [SerializeField] private UnityEngine.Audio.AudioMixerGroup resultBgmMixer;
+    [SerializeField] private AudioClip aPlusMusic;
+    [SerializeField] private AudioClip passMusic;
+    [SerializeField] private AudioClip failedMusic;
+    private AudioSource resultMusicSource;
+    private AudioSource gradeSoundSource;
+
     [Header("Result Colors")]
     public Color aPlusColor =
         new Color32(232, 205, 133, 255);
@@ -258,6 +273,50 @@ public class ResultSystem : MonoBehaviour
     // SHOW RESULT SCREEN
     // ============================
 
+    private void PlayGradeAudio(string grade)
+    {
+        if (gameplayBgm != null)
+            gameplayBgm.Pause();
+
+        AudioClip cue = grade switch
+        {
+            "A+" => aPlusSound,
+            "A" => passSound,
+            "F" => failedSound,
+            _ => null
+        };
+
+        AudioClip music = grade switch
+        {
+            "A+" => aPlusMusic,
+            "A" => passMusic,
+            "F" => failedMusic,
+            _ => null
+        };
+
+        double startTime = AudioSettings.dspTime + 0.1;
+        if (cue != null)
+        {
+            gradeSoundSource = gameObject.AddComponent<AudioSource>();
+            gradeSoundSource.playOnAwake = false;
+            gradeSoundSource.outputAudioMixerGroup = gradeSfxMixer;
+            gradeSoundSource.clip = cue;
+            gradeSoundSource.PlayScheduled(startTime);
+            startTime += (double)cue.samples / cue.frequency;
+        }
+
+        if (music == null)
+            return;
+
+        resultMusicSource = gameObject.AddComponent<AudioSource>();
+        resultMusicSource.playOnAwake = false;
+        resultMusicSource.outputAudioMixerGroup = resultBgmMixer;
+        resultMusicSource.clip = music;
+        resultMusicSource.loop = true;
+        resultMusicSource.volume = 0.3f;
+        resultMusicSource.PlayScheduled(startTime);
+    }
+
     void ShowResult(
         string title,
         string grade,
@@ -410,6 +469,7 @@ public class ResultSystem : MonoBehaviour
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
 
+        PlayGradeAudio(grade);
         Debug.Log("Level Result: " + grade);
     }
 
@@ -473,6 +533,11 @@ public class ResultSystem : MonoBehaviour
         waitingForContinue = false;
 
         Time.timeScale = 1f;
+
+        if (gradeSoundSource != null)
+            gradeSoundSource.Stop();
+        if (resultMusicSource != null)
+            resultMusicSource.Stop();
 
         SceneManager.LoadScene(sceneName);
     }
