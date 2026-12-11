@@ -34,8 +34,11 @@ public class FlashlightToggle : MonoBehaviour
     private Vector3 lensPosition;
     [SerializeField] private Vector3 lensOffset;
 
+    private EndingCutsceneTrigger openingDoor;
+
     void Start()
     {
+        openingDoor = FindFirstObjectByType<EndingCutsceneTrigger>();
         flashlight = GetComponent<Light>();
 
         SetFlashlightState(false);
@@ -124,7 +127,8 @@ public class FlashlightToggle : MonoBehaviour
     public bool TryGetPickupHit(out RaycastHit hit)
     {
         hit = default;
-        if (!isActiveAndEnabled || hasFlashlight || torchModel == null ||
+        if ((openingDoor != null && !openingDoor.OpeningDoorDialogueFinished) ||
+            !isActiveAndEnabled || hasFlashlight || torchModel == null ||
             torchEquipPoint == null || playerCamera == null)
             return false;
 

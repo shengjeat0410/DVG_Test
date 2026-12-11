@@ -64,6 +64,8 @@ public class TutorialManager : MonoBehaviour
 
     private const string TutorialSeenKey = "TutorialSeen";
 
+    public static bool HasSeenTutorial => PlayerPrefs.GetInt(TutorialSeenKey, 0) != 0;
+
     public static void MarkTutorialSeen()
     {
         if (PlayerPrefs.GetInt(TutorialSeenKey, 0) != 0)
@@ -77,6 +79,9 @@ public class TutorialManager : MonoBehaviour
     {
         PlayerPrefs.DeleteKey(TutorialSeenKey);
     }
+
+    private EndingCutsceneTrigger openingDoor;
+    private bool tutorialStarted;
 
     private void Start()
     {
@@ -93,7 +98,7 @@ public class TutorialManager : MonoBehaviour
             return;
         }
 
-        MarkTutorialSeen();
+        openingDoor = FindFirstObjectByType<EndingCutsceneTrigger>();
         if (dialogue == null)
             dialogue = FindFirstObjectByType<DialoguePresenter>();
         if (subtitleText != null)
@@ -122,6 +127,16 @@ public class TutorialManager : MonoBehaviour
     private void LateUpdate()
     {
         if (Time.timeScale == 0f) return;
+
+        if (!tutorialStarted)
+        {
+            if (openingDoor != null && !openingDoor.OpeningDoorDialogueFinished)
+                return;
+
+            tutorialStarted = true;
+            MarkTutorialSeen();
+            AddObjective(Objective.Move, "WASD to move");
+        }
 
         UpdateObjectives();
         UpdateRows();

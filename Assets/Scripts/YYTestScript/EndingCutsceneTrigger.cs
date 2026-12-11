@@ -56,6 +56,7 @@ public class EndingCutsceneTrigger : MonoBehaviour
     {
         interactionPrompt = null;
         if (playingEnding || Time.timeScale == 0f) return;
+        UpdateLockedDoorInteraction();
         UpdateEndingInteraction();
         UpdatePaperPickup();
         UpdatePaperDisposal();
@@ -241,6 +242,36 @@ public class EndingCutsceneTrigger : MonoBehaviour
     [SerializeField] private MeshRenderer endingDoor;
     [SerializeField] private Transform endingDoorKnob;
     [SerializeField] private AudioClip doorUnlockSound;
+
+    [SerializeField] private AudioClip lockedDoorSound;
+    [SerializeField] private string lockedDoorDialogue = "I forgot my key. The cat is in the house. Let's get his help.";
+
+    private bool triedLockedDoor;
+    private DialoguePresenter openingDialoguePresenter;
+
+    public bool OpeningDoorDialogueFinished =>
+        TutorialManager.HasSeenTutorial || player == null || endingDoor == null || cutsceneFinished ||
+        (triedLockedDoor && (openingDialoguePresenter == null || !openingDialoguePresenter.HasActiveLine));
+
+    private void UpdateLockedDoorInteraction()
+    {
+        if (TutorialManager.HasSeenTutorial || triggered || triedLockedDoor || player == null || endingDoor == null)
+            return;
+
+        Bounds doorBounds = endingDoor.bounds;
+        if (doorBounds.SqrDistance(player.position) > 2.25f ||
+            !OfferInteraction(doorBounds.center + doorPromptOffset))
+            return;
+
+        triedLockedDoor = true;
+        AudioClip sound = lockedDoorSound != null ? lockedDoorSound : doorUnlockSound;
+        if (sound != null)
+            AudioSource.PlayClipAtPoint(sound, doorBounds.center);
+
+        openingDialoguePresenter = dialoguePresenter;
+        if (openingDialoguePresenter != null)
+            openingDialoguePresenter.Show(lockedDoorDialogue);
+    }
 
     private bool cutsceneFinished;
     private bool hasEndingKey;

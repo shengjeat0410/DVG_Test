@@ -50,8 +50,12 @@ public sealed class CourtyardGemHunt : MonoBehaviour
     [SerializeField] private TMP_Text gemCounterText;
     public TMP_Text GemCounterText => gemCounterText;
 
+    private EndingCutsceneTrigger openingDoor;
+    private bool CanCollect => openingDoor == null || openingDoor.OpeningDoorDialogueFinished;
+
     private void Start()
     {
+        openingDoor = FindFirstObjectByType<EndingCutsceneTrigger>();
         UpdateGemCounter();
         if (torch != null)
             torchLight = torch.GetComponent<Light>();
@@ -248,7 +252,7 @@ public sealed class CourtyardGemHunt : MonoBehaviour
     public bool TryGetPickupPrompt(out Vector3 position)
     {
         position = default;
-        if (pickupTarget == null || !isActiveAndEnabled || Time.timeScale == 0f)
+        if (!CanCollect || pickupTarget == null || !isActiveAndEnabled || Time.timeScale == 0f)
             return false;
         position = pickupTarget.Object.transform.position + promptOffset + Vector3.up * gemSize;
         return true;
@@ -256,7 +260,7 @@ public sealed class CourtyardGemHunt : MonoBehaviour
 
     public void CollectTarget()
     {
-        if (pickupTarget == null)
+        if (!CanCollect || pickupTarget == null)
             return;
 
         Gem gem = pickupTarget;
