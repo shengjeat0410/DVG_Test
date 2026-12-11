@@ -1,10 +1,13 @@
 using System.Collections;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.UI;
 using TMPro;
 
 public class ResultSystem : MonoBehaviour
 {
+    public enum StarType { None = 0, Gold = 1, Diamond = 2 }
+
     [Header("References")]
     public TimerSystem timerSystem;
     public GameObject timerCanvas;
@@ -12,11 +15,20 @@ public class ResultSystem : MonoBehaviour
 
     [Header("Result UI")]
     public TMP_Text titleText;
+    public Image starImage;
     public TMP_Text gradeText;
     public TMP_Text descriptionText;
     public TMP_Text remainingTimeText;
     [SerializeField] private TMP_Text gemCountText;
     [SerializeField] private CourtyardGemHunt gemHunt;
+
+    [Header("Star Sprites")]
+    public Sprite goldStarSprite;
+    public Sprite diamondStarSprite;
+    public Sprite failedStarSprite;
+
+    [Header("Star Image Size")]
+    public Vector2 starImageSize = new Vector2(100f, 112f);
 
     [Header("Personal Best UI")]
     public GameObject newPersonalBestText;
@@ -43,11 +55,11 @@ public class ResultSystem : MonoBehaviour
     private AudioSource gradeSoundSource;
 
     [Header("Result Colors")]
-    public Color aPlusColor =
+    public Color goldColor =
         new Color32(232, 205, 133, 255);
 
-    public Color passColor =
-        new Color32(148, 211, 174, 255);
+    public Color diamondColor =
+        new Color32(180, 230, 255, 255);
 
     public Color failedColor =
         new Color32(233, 139, 139, 255);
@@ -225,29 +237,27 @@ public class ResultSystem : MonoBehaviour
 
         levelSucceeded = true;
 
-        bool earnedTopGrade = gemHunt != null
-            ? gemHunt.TotalCount > 0 &&
-              gemHunt.CollectedCount >= gemHunt.TotalCount
-            : specialItemCollected;
+        StarType star;
+        string title, description;
+        Color resultColor;
 
-        if (earnedTopGrade)
+        if (gemHunt != null && gemHunt.TotalCount > 0 &&
+            gemHunt.CollectedCount >= gemHunt.TotalCount)
         {
-            ShowResult(
-                "LEVEL COMPLETE",
-                "A+",
-                "Just in time, with every gem!",
-                aPlusColor
-            );
+            star = StarType.Diamond;
+            title = "LEVEL COMPLETE";
+            description = "Every gem collected!";
+            resultColor = diamondColor;
         }
         else
         {
-            ShowResult(
-                "LEVEL COMPLETE",
-                "A",
-                "Just in time! A few gems are still out there.",
-                passColor
-            );
+            star = StarType.Gold;
+            title = "LEVEL COMPLETE";
+            description = "Paper delivered!";
+            resultColor = goldColor;
         }
+
+        ShowResult(title, star, description, resultColor);
     }
 
     // ============================
@@ -263,7 +273,7 @@ public class ResultSystem : MonoBehaviour
 
         ShowResult(
             "TIME'S UP",
-            "F",
+            StarType.None,
             "Uh-oh... Mom's home!",
             failedColor
         );
@@ -273,24 +283,24 @@ public class ResultSystem : MonoBehaviour
     // SHOW RESULT SCREEN
     // ============================
 
-    private void PlayGradeAudio(string grade)
+    private void PlayGradeAudio(StarType star)
     {
         if (gameplayBgm != null)
             gameplayBgm.Pause();
 
-        AudioClip cue = grade switch
+        AudioClip cue = star switch
         {
-            "A+" => aPlusSound,
-            "A" => passSound,
-            "F" => failedSound,
+            StarType.Diamond => aPlusSound,
+            StarType.Gold => passSound,
+            StarType.None => failedSound,
             _ => null
         };
 
-        AudioClip music = grade switch
+        AudioClip music = star switch
         {
-            "A+" => aPlusMusic,
-            "A" => passMusic,
-            "F" => failedMusic,
+            StarType.Diamond => aPlusMusic,
+            StarType.Gold => passMusic,
+            StarType.None => failedMusic,
             _ => null
         };
 
@@ -317,9 +327,29 @@ public class ResultSystem : MonoBehaviour
         resultMusicSource.PlayScheduled(startTime);
     }
 
+    private static string StarToIcon(StarType star)
+    {
+        return star switch
+        {
+            StarType.Diamond => "◆",
+            StarType.Gold => "★",
+            _ => "—"
+        };
+    }
+
+    private static string StarToDescription(StarType star)
+    {
+        return star switch
+        {
+            StarType.Diamond => "Every gem collected!",
+            StarType.Gold => "Paper delivered!",
+            _ => "Uh-oh... Mom's home!"
+        };
+    }
+
     void ShowResult(
         string title,
-        string grade,
+        StarType star,
         string description,
         Color resultColor)
     {
@@ -359,7 +389,7 @@ public class ResultSystem : MonoBehaviour
                 : -1;
 
             newRecord = PersonalBestManager.SaveResult(
-                grade,
+                star,
                 collectedGems,
                 recordTime
             );
@@ -381,21 +411,54 @@ public class ResultSystem : MonoBehaviour
         if (titleText != null)
             titleText.text = title;
 
+        // Star display: prefer Image with sprites, fallback to TMP_Text with Unicode
+        if (starImage != null)
+        {
+            Sprite starSprite = star switch
+            {
+                StarType.Diamond => diamondStarSprite,
+                StarType.Gold => goldStarSprite,
+                StarType.None => failedStarSprite,
+                _ => null
+            };
+
+            if (starSprite != null)
+            {
+                starImage.sprite = starSprite;
+                starImage.color = Color.white;
+                starImage.enabled = true;
+                starImage.rectTransform.sizeDelta = starImageSize;
+            }
+            else
+            {
+                starImage.enabled = false;
+            }
+        }
+
         if (gradeText != null)
         {
-            gradeText.text = grade;
-            gradeText.color = resultColor;
+            // Fallback text display (shown if no starImage or no sprites assigned)
+            bool showFallback = starImage == null ||
+                               (star == StarType.Diamond && diamondStarSprite == null) ||
+                               (star == StarType.Gold && goldStarSprite == null) ||
+                               (star == StarType.None && failedStarSprite == null);
 
-            var particles =
-                gradeText.GetComponentInChildren
-                <GradeParticles>(true);
-
-            if (particles != null)
+            gradeText.gameObject.SetActive(showFallback);
+            if (showFallback)
             {
-                particles.gameObject.SetActive(
-                    levelSucceeded
-                );
+                gradeText.text = StarToIcon(star);
+                gradeText.color = resultColor;
             }
+        }
+
+        // Particles: search from starImage (primary) or gradeText (fallback)
+        var particles =
+            (starImage ? starImage.transform : gradeText?.transform)?.GetComponentInChildren<GradeParticles>(true);
+
+        if (particles != null)
+        {
+            particles.SetStarType(star);
+            particles.gameObject.SetActive(star != StarType.None);
         }
 
         if (descriptionText != null)
@@ -469,8 +532,8 @@ public class ResultSystem : MonoBehaviour
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
 
-        PlayGradeAudio(grade);
-        Debug.Log("Level Result: " + grade);
+        PlayGradeAudio(star);
+        Debug.Log("Level Result: " + star);
     }
 
     // ============================

@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.Video;
+using UnityEngine.UI;
 
 [RequireComponent(typeof(BoxCollider2D))]
 public class EndingCutsceneTrigger : MonoBehaviour

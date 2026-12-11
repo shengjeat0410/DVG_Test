@@ -1,13 +1,21 @@
 using UnityEngine;
+using UnityEngine.UI;
 using TMPro;
+using StarType = ResultSystem.StarType;
 
 public class PersonalBestManager : MonoBehaviour
 {
     [Header("Records UI")]
     public GameObject recordsPanel;
+    public Image bestStarImage;
     public TMP_Text bestRankText;
     public TMP_Text bestGemsText;
     public TMP_Text bestTimeText;
+
+    [Header("Star Sprites")]
+    public Sprite goldStarSprite;
+    public Sprite diamondStarSprite;
+    public Sprite failedStarSprite;
 
     [Header("Game Settings")]
     public int totalGems = 15;
@@ -31,32 +39,63 @@ public class PersonalBestManager : MonoBehaviour
 
     public void RefreshRecords()
     {
-        bestRankText.text = PlayerPrefs.GetString(
-            "PersonalBestRank", "--");
+        int starValue = PlayerPrefs.GetInt("PersonalBestRank", 0);
+        StarType bestStar = (StarType)starValue;
+
+        // Star image with sprite
+        if (bestStarImage != null)
+        {
+            Sprite starSprite = bestStar switch
+            {
+                StarType.Diamond => diamondStarSprite,
+                StarType.Gold => goldStarSprite,
+                StarType.None => failedStarSprite,
+                _ => null
+            };
+
+            if (starSprite != null)
+            {
+                bestStarImage.sprite = starSprite;
+                bestStarImage.color = Color.white;
+                bestStarImage.enabled = true;
+                bestStarImage.rectTransform.sizeDelta = new Vector2(100f, 112f);
+            }
+            else
+            {
+                bestStarImage.enabled = false;
+            }
+        }
+
+        // Fallback text display
+        if (bestRankText != null)
+        {
+            bool showFallback = bestStarImage == null ||
+                               (bestStar == StarType.Diamond && diamondStarSprite == null) ||
+                               (bestStar == StarType.Gold && goldStarSprite == null) ||
+                               (bestStar == StarType.None && failedStarSprite == null);
+
+            bestRankText.gameObject.SetActive(showFallback);
+            if (showFallback)
+                bestRankText.text = StarToIcon(bestStar);
+        }
 
         if (PlayerPrefs.HasKey("PersonalBestGems"))
         {
-            int gems = PlayerPrefs.GetInt(
-                "PersonalBestGems");
-
-            bestGemsText.text = gems + " / " + totalGems;
+            int gems = PlayerPrefs.GetInt("PersonalBestGems");
+            bestGemsText.text = $"{gems} / {totalGems}";
         }
         else
         {
-            bestGemsText.text = "-- / " + totalGems;
+            bestGemsText.text = $"-- / {totalGems}";
         }
 
         if (PlayerPrefs.HasKey("PersonalBestTime"))
         {
-            float time = PlayerPrefs.GetFloat(
-                "PersonalBestTime");
-
+            float time = PlayerPrefs.GetFloat("PersonalBestTime");
             int totalSeconds = Mathf.CeilToInt(time);
             int minutes = totalSeconds / 60;
             int seconds = totalSeconds % 60;
-
-            bestTimeText.text =
-                $"{minutes:00}:{seconds:00}";
+            bestTimeText.text = $"{minutes:00}:{seconds:00}";
         }
         else
         {
@@ -74,51 +113,41 @@ public class PersonalBestManager : MonoBehaviour
 
     // Save successful game results.
     public static bool SaveResult(
-        string grade,
+        StarType star,
         int gems,
         int remainingSeconds)
     {
-        // Do not record failed attempts.
-        if (grade != "A" && grade != "A+")
+        // Do not record failed attempts (no star).
+        if (star == StarType.None)
             return false;
 
         bool newRecord = false;
 
-        // Best Rank
-        string previousRank = PlayerPrefs.GetString(
-            "PersonalBestRank", "--");
+        // Best Star
+        int previousStarValue = PlayerPrefs.GetInt("PersonalBestRank", 0);
+        StarType previousStar = (StarType)previousStarValue;
 
-        if (GetRankValue(grade) >
-            GetRankValue(previousRank))
+        if ((int)star > previousStarValue)
         {
-            PlayerPrefs.SetString(
-                "PersonalBestRank", grade);
-
+            PlayerPrefs.SetInt("PersonalBestRank", (int)star);
             newRecord = true;
         }
 
         // Most Gems Collected
-        int previousGems = PlayerPrefs.GetInt(
-            "PersonalBestGems", -1);
+        int previousGems = PlayerPrefs.GetInt("PersonalBestGems", -1);
 
         if (gems >= 0 && gems > previousGems)
         {
-            PlayerPrefs.SetInt(
-                "PersonalBestGems", gems);
-
+            PlayerPrefs.SetInt("PersonalBestGems", gems);
             newRecord = true;
         }
 
         // Best Time Left
-        float previousTime = PlayerPrefs.GetFloat(
-            "PersonalBestTime", -1f);
+        float previousTime = PlayerPrefs.GetFloat("PersonalBestTime", -1f);
 
-        if (remainingSeconds >= 0 &&
-            remainingSeconds > previousTime)
+        if (remainingSeconds >= 0 && remainingSeconds > previousTime)
         {
-            PlayerPrefs.SetFloat(
-                "PersonalBestTime", remainingSeconds);
-
+            PlayerPrefs.SetFloat("PersonalBestTime", remainingSeconds);
             newRecord = true;
         }
 
@@ -131,13 +160,13 @@ public class PersonalBestManager : MonoBehaviour
         return newRecord;
     }
 
-    private static int GetRankValue(string grade)
+    private static string StarToIcon(StarType star)
     {
-        switch (grade)
+        return star switch
         {
-            case "A+": return 2;
-            case "A": return 1;
-            default: return 0;
-        }
+            StarType.Diamond => "◆",
+            StarType.Gold => "★",
+            _ => "—"
+        };
     }
 }

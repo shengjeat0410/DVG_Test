@@ -278,6 +278,7 @@ public class MainMenuController : MonoBehaviour
 
         bool finished = false;
         bool failed = false;
+
         player.loopPointReached += _ => finished = true;
         player.errorReceived += (_, message) =>
         {
