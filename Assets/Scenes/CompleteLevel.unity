@@ -26479,7 +26479,7 @@ MonoBehaviour:
   gameplayHud:
   - {fileID: 2116164787}
   - {fileID: 2200000001}
-  pauseKey: 49
+  pauseKey: 27
   mainMenuScene: MainMenu
   playerMovement: {fileID: 1665895747}
   freeLookCamera: {fileID: 0}
